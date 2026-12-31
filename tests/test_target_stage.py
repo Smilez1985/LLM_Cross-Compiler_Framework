@@ -915,6 +915,48 @@ def test_a_module_s_cmake_flags_cannot_switch_a_download_back_on_in_the_package_
     assert kept["BUILD_SHARED_LIBS"] == "OFF" and kept["LLAMA_BUILD_SERVER"] == "ON"
 
 
+def module_patch(image, name, text):
+    folder = image.app / "modules" / "patches"
+    folder.mkdir(exist_ok=True)
+    (folder / name).write_text(text, encoding="utf-8")
+
+
+@needs_bash
+@pytest.mark.skipif(shutil.which("git") is None, reason="git applies the patches")
+def test_the_board_s_programs_are_built_from_a_patched_copy_of_llama_cpp(image):
+    """A module's patches (modules/patches, Core/source_patches.py) are applied in the order of their names to a copy
+    of the image's source; the image's source and tools stay as they are, and the package names the patches."""
+    llama = Path(image.env()["LLAMA_CPP_PATH"])
+    (llama / "npu.c").write_text("int clock = 1000;\n")
+    head = "--- a/npu.c\n+++ b/npu.c\n@@ -1 +1 @@\n"
+    module_patch(image, "b.patch", head + "-int clock = 1200;\n+int clock = 1400;\n")
+    module_patch(image, "a.patch", head + "-int clock = 1000;\n+int clock = 1200;\n")
+
+    result = target_by_hand(image, "--model-name", "granite", STUB_TOOLS_LOG=image.root / "tools.log")
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (llama / "npu.c").read_text() == "int clock = 1000;\n"
+    copy, = image.root.rglob("llama.cpp-patched")
+    assert (copy / "npu.c").read_text() == "int clock = 1400;\n" and not (copy / "build").exists()
+    configure = next(c for c in tools_log(image) if c.startswith("cmake ") and "-DCMAKE_TOOLCHAIN_FILE=" in c)
+    assert "/llama.cpp-patched " in configure
+    package = package_of(image)
+    named = manifest_of(package)["build"]["llama_cpp"]["patches"].split()
+    assert [n.split("@sha256:")[0] for n in named] == ["a.patch", "b.patch"] and len(named[0]) == 7 + 8 + 64
+    assert "Changes of llama.cpp:** a.patch@sha256:" in (package / "README.md").read_text()
+
+
+@needs_bash
+@pytest.mark.skipif(shutil.which("git") is None, reason="git applies the patches")
+def test_a_patch_that_does_not_fit_stops_the_package(image):
+    module_patch(image, "a.patch", "--- a/gone.c\n+++ b/gone.c\n@@ -1 +1 @@\n-x\n+y\n")
+
+    result = target_by_hand(image, "--model-name", "granite")
+
+    assert result.returncode != 0
+    assert "The patch a.patch of this module does not fit llama.cpp" in result.stderr
+
+
 @needs_bash
 @pytest.mark.parametrize("flags, refused", [
     ("-D LLAMA_BUILD_BORINGSSL=ON", "-DLLAMA_BUILD_BORINGSSL=ON (LLAMA_BUILD_BORINGSSL downloads at configure time "

@@ -68,6 +68,8 @@ INSTALLATION = ("the Linux uninstaller: the installation, its launcher and menu 
                 "tests/test_uninstall_installation.py covers no answer, the backup, keeping and a failure)")
 MODULE_VALUES = ("the framework's own file of a module's private values, once its last value is taken out on the "
                  "person's command (Core/modules_env.py)")
+MODULE_PATCH = ("a patch of llama.cpp the person took out of their module in the edit step: its text stands in the "
+                "diff they saw before they pressed Save (tests/test_source_patches.py)")
 MANIFEST_NOTE = ("bookkeeping: the install manifest's own entry, taken out when the thing it names was removed on the "
                  "person's command (the manifest itself goes when it is empty)")
 IMPORT_MARKS = ("bookkeeping: the framework's own import note of an installed pack (and its snapshot note), removed so "
@@ -326,6 +328,7 @@ DELETION_SITES = {
     # the edit step: its own scratch folder of a module made before the save (a save moved it into the targets
     # folder, a cancel leaves nothing), and the temporary file of a file it writes
     ("orchestrator/Core/module_edit.py", "discard_staged"): STAGING,
+    ("orchestrator/Core/module_edit.py", "_put"): MODULE_PATCH,
     ("orchestrator/Core/module_edit.py", "_write_lf"): TEMP,
     ("orchestrator/tools/tools_community.py", "Quarantine._discard"): STAGING,
     ("orchestrator/runtime/build/source.py", "remove_tree"): STAGING,   # the old name, delegates to the helper below

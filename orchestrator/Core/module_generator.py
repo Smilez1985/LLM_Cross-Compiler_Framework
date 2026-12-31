@@ -992,11 +992,15 @@ def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) ->
     every script line that is not in the shipped template, the same option check on every Dockerfile line that is not
     in the shipped template's Dockerfiles, the stage order of target.yml's stages: block (runtime_layer.stage_order:
     fixed slots, valid module names whose files exist, never benchmark), bash -n, no template placeholders and no
-    binary files. A target's own build.sh is no problem here: no build runs it (runtime_layer.own_runner_note).
+    binary files; a patch of llama.cpp in modules/patches passes its own checks
+    (source_patches.problems). A target's own build.sh is no problem here: no build runs it
+    (runtime_layer.own_runner_note).
     Used for generated modules, community exports and packs in quarantine."""
     from orchestrator.schemas.targets import TargetCapabilities, TargetRuntime
+    from orchestrator.Core import source_patches
     root = Path(root)
     problems: List[str] = []
+    patches = 0
     meta = None
     try:
         meta = yaml.safe_load((root / "target.yml").read_text(encoding="utf-8"))
@@ -1040,6 +1044,9 @@ def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) ->
                              for problem in download_flag_problems(line)]
                 problems += [say("module.at_line", file=rel, line=number, why=problem)
                              for problem in flag_line_problems(line)]
+        elif rel.startswith(source_patches.FOLDER + "/"):
+            patches += 1
+            problems += source_patches.problems(rel, data.decode("utf-8", errors="replace"))
         elif path.suffix == ".sh":
             template = template_dir / rel
             known = set(template.read_text(encoding="utf-8", errors="replace").splitlines()) if template.is_file() else set()
@@ -1055,6 +1062,8 @@ def validate_target_folder(root: Path, template_dir: Path = SHIPPED_TEMPLATE) ->
                              for problem in download_flag_problems(line, fetched)]
                 problems += [say("module.at_line", file=rel, line=number, why=problem)
                              for problem in flag_line_problems(line)]
+    if patches > source_patches.MAX_PATCHES:
+        problems.append(say("module.patch.many", count=source_patches.MAX_PATCHES))
     # the stage order of target.yml (stages: block, fixed slots) as the framework's runner takes it, for both jobs
     from orchestrator.Core.runtime_layer import stage_order
     if (root / "target.yml").is_file():

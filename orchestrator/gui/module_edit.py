@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayo
                                QTabWidget, QVBoxLayout, QWidget)
 
 from orchestrator.Core.module_edit import EditRefused, ModuleEdit
+from orchestrator.Core.source_patches import is_patch, patch_name
 from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
 from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.said import in_language, say
@@ -165,8 +166,13 @@ class ModuleEditPanel(QWidget):
         self.btn_apply.setObjectName("btn_module_edit_apply")
         self.btn_reset = QPushButton(button_text(self._t("bld.edit.reset")), self)
         self.btn_reset.setObjectName("btn_module_edit_reset")
+        self.btn_patch = QPushButton(button_text(self._t("bld.edit.patch")), self)
+        self.btn_patch.setObjectName("btn_module_edit_patch")
+        self.btn_remove_patch = QPushButton(button_text(self._t("bld.edit.remove_patch")), self)
+        self.btn_remove_patch.setObjectName("btn_module_edit_remove_patch")
         for button, slot in ((self.btn_check, self.run_checks), (self.btn_apply, self.apply_diff_file),
-                             (self.btn_reset, self.reset_current)):
+                             (self.btn_reset, self.reset_current), (self.btn_patch, self.add_patch),
+                             (self.btn_remove_patch, self.remove_patch)):
             button.setAutoDefault(False)
             button.clicked.connect(lambda *_a, s=slot: s())
             row.addWidget(button)
@@ -178,14 +184,19 @@ class ModuleEditPanel(QWidget):
         self.problems_view.setMaximumHeight(110)
         layout.addWidget(self.problems_view)
         self.file_list.currentRowChanged.connect(self.stack.setCurrentIndex)
+        self.file_list.currentRowChanged.connect(lambda _row: self._patch_selected())
         self._set_enabled(False)
 
     def _t(self, key: str, **values) -> str:
         return ui_text(key, self.lang, **values)
 
     def _set_enabled(self, on: bool) -> None:
-        for widget in (self.btn_check, self.btn_apply, self.btn_reset, self.file_list, self.tabs):
+        for widget in (self.btn_check, self.btn_apply, self.btn_reset, self.btn_patch, self.file_list, self.tabs):
             widget.setEnabled(on)
+        self._patch_selected()
+
+    def _patch_selected(self) -> None:
+        self.btn_remove_patch.setEnabled(is_patch(self.current_file() or ""))
 
     # --- loading ---------------------------------------------------------------------------------------------------
 
@@ -193,15 +204,7 @@ class ModuleEditPanel(QWidget):
         """Shows the files of `edit` (replacing what the panel showed) and binds them for the GUI tools."""
         self.unload()
         self.edit = edit
-        for rel in edit.files:
-            editor = QPlainTextEdit(self.stack)
-            editor.setObjectName(f"text_module_edit_{rel}")
-            editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
-            editor.setPlainText(edit.text(rel))   # shell code and YAML: never rich text
-            editor.textChanged.connect(lambda r=rel, e=editor: self._edited(r, e))
-            self.editors[rel] = editor
-            self.stack.addWidget(editor)
-            self.file_list.addItem(rel)
+        self._add_editors()
         self.file_list.setCurrentRow(0)
         variables = edit.variables()
         self.variables_edit.setPlainText(variables or "")
@@ -213,6 +216,21 @@ class ModuleEditPanel(QWidget):
         self.problems_view.setPlainText("")
         self._set_enabled(True)
         self.refresh()
+
+    def _add_editors(self) -> None:
+        """An editor for every file of the step that has none yet: all of them at first, a patch added later."""
+        edit = self._open()
+        for rel in edit.files:
+            if rel in self.editors:
+                continue
+            editor = QPlainTextEdit(self.stack)
+            editor.setObjectName(f"text_module_edit_{rel}")
+            editor.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+            editor.setPlainText(edit.text(rel))   # shell code, YAML and diffs: never rich text
+            editor.textChanged.connect(lambda r=rel, e=editor: self._edited(r, e))
+            self.editors[rel] = editor
+            self.stack.addWidget(editor)
+            self.file_list.addItem(rel)
 
     # --- what the SDK and toolchain need ---------------------------------------------------------------------------
 
@@ -481,8 +499,11 @@ class ModuleEditPanel(QWidget):
         before = dict(edit.texts)
         changed = edit.apply_diff(text)
         texts = dict(edit.texts)
-        # the editors write each file back into the model; a copy, so `before` keeps the texts the Undo goes back to
+        # the editors write each file back into the model; a copy, so `before` keeps the texts the Undo goes back to (a
+        # patch the proposal adds had none)
+        before = {rel: before.get(rel, "") for rel in edit.files}
         edit.texts = dict(before)
+        self._add_editors()
         for rel in changed:
             self._set_editor(rel, texts[rel])
         self._proposal = text
@@ -502,14 +523,49 @@ class ModuleEditPanel(QWidget):
             plain_box(self, "critical", self._t("bld.edit.apply_title"),
                       self._t("bld.edit.apply_failed", reason=error_text(e)))
             return []
-        texts = dict(self.edit.texts)
-        self.edit.texts = before
+        self._show_texts(before, changed)
+        return changed
+
+    def _show_texts(self, before: Dict[str, str], changed: List[str]) -> None:
+        """The person's change of files shown in their editors, which write it into the step; `before`: the texts the
+        step had. The diff is shown."""
+        edit = self._open()
+        texts = dict(edit.texts)
+        edit.texts = {rel: before.get(rel, "") for rel in edit.files}
+        new = [rel for rel in edit.files if rel not in self.editors]
+        self._add_editors()
         for rel in changed:
             self._set_editor(rel, texts[rel])
-            if self.form is not None:
+            if self.form is not None and rel not in new:      # the GUI tools know the files the step opened with
                 self.form.person_edited(f"file:{rel}")
+        self.refresh()
         self.tabs.setCurrentWidget(self.diff_view)
-        return changed
+
+    def add_patch(self) -> Optional[str]:
+        """The person adds a patch of llama.cpp from a file (`llm-cli module edit TARGET --patch FILE`)."""
+        path, _ = QFileDialog.getOpenFileName(self, self._t("bld.edit.patch_title"), "",
+                                              self._t("upstream.pr.diff_filter"))
+        if not path or self.edit is None:
+            return None
+        before = dict(self.edit.texts)
+        try:
+            rel = self.edit.add_patch(patch_name(Path(path)), Path(path).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as e:                  # UnicodeDecodeError is a ValueError
+            plain_box(self, "critical", self._t("bld.edit.patch_title"),
+                      self._t("bld.edit.patch_failed", reason=error_text(e, self.lang)))
+            return None
+        self._show_texts(before, [rel])
+        self.file_list.setCurrentRow(self.edit.files.index(rel))
+        return rel
+
+    def remove_patch(self) -> Optional[str]:
+        """The selected patch leaves the module with the next save."""
+        rel = self.current_file()
+        if self.edit is None or rel is None or not is_patch(rel):
+            return None
+        self._set_editor(rel, "")
+        self.tabs.setCurrentWidget(self.diff_view)
+        return rel
 
     def apply_variables(self) -> List[str]:
         """The person applies the variables shown: the files that hold them are made anew (their diff shown); the

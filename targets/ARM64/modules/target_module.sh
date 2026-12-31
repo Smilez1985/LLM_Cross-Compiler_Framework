@@ -499,12 +499,47 @@ functional_test() {
     log_success "Functional test: $summary"
 }
 
+# The module's own changes of llama.cpp (modules/patches/*.patch, orchestrator/Core/source_patches.py), in the order of
+# their names, on a copy of the image's source in the work folder: the image's source is read-only, and its own tools
+# (conversion, quantization) stay unpatched. BOARD_SOURCE is what the board's programs are built from.
+BOARD_SOURCE="$LLAMA_BASE"
+BOARD_PATCHES="none"
+prepare_board_source() {
+    local patches=() applied=() patch name version
+    BOARD_SOURCE="$LLAMA_BASE"
+    BOARD_PATCHES="none"
+    for patch in "$MODULES_DIR/patches"/*.patch; do
+        if [ -f "$patch" ]; then
+            patches+=("$patch")
+        fi
+    done
+    [ ${#patches[@]} -gt 0 ] || return 0
+    if ! command -v git > /dev/null 2>&1; then
+        die "This module has patches for llama.cpp, but its image has no git to apply them; no package was made."
+    fi
+    version="$(cat "$LLAMA_BASE/.llama_cpp_tag" 2>/dev/null || echo "of an unknown version")"
+    BOARD_SOURCE="$SCRATCH_DIR/llama.cpp-patched"
+    rm -rf "$BOARD_SOURCE" && mkdir -p "$BOARD_SOURCE"
+    tar -C "$LLAMA_BASE" --exclude=./build --exclude=./.git -cf - . | tar -C "$BOARD_SOURCE" -xf -
+    for patch in "${patches[@]}"; do
+        name="$(basename "$patch")"
+        # GIT_CEILING_DIRECTORIES: a git repository around the work folder is not the one that is patched
+        if ! (cd "$BOARD_SOURCE" && GIT_CEILING_DIRECTORIES="$SCRATCH_DIR" git apply --whitespace=nowarn "$patch"); then
+            die "The patch $name of this module does not fit llama.cpp $version; no package was made."
+        fi
+        applied+=("$name@sha256:$(sha256sum "$patch" | cut -d' ' -f1)")
+        log_info "Applied to llama.cpp for the board's programs: $name"
+    done
+    BOARD_PATCHES="${applied[*]}"
+}
+
 cross_compile_target() {
     log_info "Schritt 1B: Cross-Kompilierung für Target (${PROFILE_ARCH:-unknown})..."
 
     # In the work folder: the image's llama.cpp source is read-only in a build container.
     local build_dir="$SCRATCH_DIR/build_target"
     rm -rf "$build_dir" && mkdir -p "$build_dir"
+    prepare_board_source
     cd "$build_dir"
 
     local cmake_args=()
@@ -545,7 +580,7 @@ cross_compile_target() {
 
     log_info "Configuring target build..."
     # command cmake: the framework's own call (check_module_flags checked the module's flags of it before)
-    if ! command cmake "$LLAMA_BASE" "${cmake_args[@]}"; then
+    if ! command cmake "$BOARD_SOURCE" "${cmake_args[@]}"; then
         die "CMake configuration failed"
     fi
 
@@ -627,6 +662,7 @@ pipeline_tag: text-generation
 - **CPU:** ${TARGET_CPU:-unknown}
 - **Hardware profile:** $(profile_text)
 - **File Size:** ${QUANTIZATION_STATS[OUTPUT_SIZE_MB]:-0} MB
+- **Changes of llama.cpp:** ${BOARD_PATCHES}
 - **Optimization Flags:** \`${CFLAGS:-none}\`
 
 ## 🚀 Quick Start (On ${PROFILE_ARCH:-the board})
@@ -745,6 +781,7 @@ create_package_manifest() {
         --set "build.importance_matrix=$imatrix" \
         --set "build.llama_cpp.tag=$(cat "$LLAMA_BASE/.llama_cpp_tag" 2>/dev/null || echo unknown)" \
         --set "build.llama_cpp.commit=$(cat "$LLAMA_BASE/.llama_cpp_commit" 2>/dev/null || echo unknown)" \
+        --set "build.llama_cpp.patches=$BOARD_PATCHES" \
         --int "build.cross_compile_seconds=${BUILD_STATS[BUILD_TIME]:-0}" \
         --int "build.convert_seconds=$(conversion_stat seconds)" \
         --int "build.quantize_seconds=${TARGET_CONFIG[QUANTIZE_SECONDS]:-0}" \

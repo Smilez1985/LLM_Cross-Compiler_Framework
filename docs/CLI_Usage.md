@@ -3438,12 +3438,13 @@ In the GUI: **Tools > Create Hardware Module...**, flags page, **Ditto: Propose 
 
 ```
 llm-cli module edit TARGET [--file FILE]... [--apply DIFF_FILE] [--variables FILE] [--set FORMAT.PATH=VALUE]...
-                    [--ask-values]
+                    [--ask-values] [--patch FILE]... [--remove-patch NAME]...
 ```
 
 The "edit all files" step for a target of the targets folder (by id or folder name), the place where a module is
 repaired by hand. It lists the four stage modules, the slot modules that `target.yml` names in its `stages:` block,
-`target.yml` and every Dockerfile; never the framework's stage runner, nor a runner file a target ships
+`target.yml`, every Dockerfile and the module's
+[patches of llama.cpp](Module_Developer_Guide.md#2-folder-layout); never the framework's stage runner, nor a runner file a target ships
 (`modules/build.sh`, `stage_user.sh`), the helper scripts or the crawled knowledge. Each file opens in `$EDITOR`; then
 the diff against the saved files is shown, and the checks of a target folder run again on a copy with your changes
 ([`validate_target_folder`](Module_Developer_Guide.md#91-what-the-validators-check): the shell deny patterns, the
@@ -3454,7 +3455,9 @@ reasons; an edit may not drop the marks `untested` and `provenance` of `target.y
 | Option | Meaning |
 |---|---|
 | `--file FILE` | Open only this file of the step (e.g. `modules/config_module.sh`, `target.yml`, `Dockerfile`); repeatable. Default: every file, unless `--apply` is given. |
-| `--apply DIFF_FILE` | Apply a unified diff first (an AI's proposal, or one written by hand), all or nothing; it is shown and checked like any edit and saved only on your yes. A diff that adds, deletes or renames a file, or touches the runner, is refused. |
+| `--apply DIFF_FILE` | Apply a unified diff first (an AI's proposal, or one written by hand), all or nothing; it is shown and checked like any edit and saved only on your yes. A diff that adds, deletes or renames a file, or touches the runner, is refused; only a patch in `modules/patches/` may be added or deleted by one. |
+| `--patch FILE` | Add a patch of llama.cpp to the module (`modules/patches/NAME.patch`, the name made from the file's; one of the same name is replaced); repeatable. A build applies it to its copy of the llama.cpp source and makes the board's `llama-cli` and `llama-server` from it. |
+| `--remove-patch NAME` | Take a patch out of the module; repeatable. |
 | `--variables FILE` | For a module made from the general template: change its template variables (its output formats, YAML or JSON) first; the files that hold them (`target.yml`'s `template_variables` and capabilities, the block of `config_module.sh`) are made anew from the template, shown as their diff and checked like any edit. A format that would need a file the module does not have is refused (make the module again). Without `--file`, `--apply` or `--variables`, the variables open first in `$EDITOR`, then the files. |
 | `--set FORMAT.PATH=VALUE` | Change one value of the module's output formats, as in `module create --set`; repeatable. The files that hold the variables are made anew and shown as their diff. |
 | `--ask-values` | Ask for each value of the module's output formats at the terminal, the current value as the default, instead of opening them as YAML. |
@@ -3465,7 +3468,8 @@ llm-cli module edit my_board --apply proposal.diff
 ```
 
 In the GUI: **Build > Targets...**, select the target, **Edit Files...**: the same files with their diff, **Run the
-Checks**, **Apply a Diff...** (`--apply`) and **Save**, which is refused with the reasons while a check fails. An AI
+Checks**, **Apply a Diff...** (`--apply`), **Add llama.cpp Patch...** and **Remove Patch**
+(`--patch`, `--remove-patch`) and **Save**, which is refused with the reasons while a check fails. An AI
 app or Ditto may propose a change there through the GUI tools, as a diff in the field "proposal": it is applied in the
 window, marked and listed with an Undo, and only your **Save** writes it. The template variables are the same form per value as in the wizard (with **YAML (advanced)**); **Apply the Variables** makes the files anew.
 

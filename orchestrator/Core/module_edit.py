@@ -3,13 +3,15 @@
 The "edit all files" step of a hardware module (the module wizard's last page, `llm-cli module create --edit`,
 `llm-cli module edit <target>` and Build > Targets... > Edit Files...).
 
-`ModuleEdit` holds the files of one target folder that a person may finish by hand: the four stage modules, the
-slot modules its target.yml names in the `stages:` block, target.yml and every Dockerfile; never the framework's stage
-runner (orchestrator/runtime_layer/runner.sh) nor a runner file a target ships (build.sh, stage_user.sh), never the
-helper scripts or the crawled knowledge. Each file keeps the text it had when the step opened (the generator's
-version for a new module, the saved one for an existing module), so its diff shows every change. `problems()` runs
-the one check of a target folder (module_generator.validate_target_folder: the shell deny patterns, the placeholders,
-the pinned images, the slots, bash -n) on a copy with the edits, and `save()` writes nothing while a check fails.
+`ModuleEdit` holds the files of one target folder that a person may finish by hand: the four stage modules, the slot
+modules its target.yml names in the `stages:` block, target.yml, every Dockerfile and the module's patches of
+llama.cpp (modules/patches/*.patch, Core/source_patches.py), the one kind of file the step adds and removes; never the
+framework's stage runner (orchestrator/runtime_layer/runner.sh) nor a runner file a target ships (build.sh,
+stage_user.sh), never the helper scripts or the crawled knowledge. Each file keeps the text it had when the step
+opened (the generator's version for a new module, the saved one for an existing module), so its diff shows every
+change. `problems()` runs the one check of a target folder (module_generator.validate_target_folder: the shell deny
+patterns, the placeholders, the pinned images, the slots, bash -n) on a copy with the edits, and `save()` writes
+nothing while a check fails.
 
 An AI's proposal enters as a whole file text (the GUI tools fill a file's field) or as a unified diff
 (`apply_diff`); either is only a change in this step, which the person saves or drops. Nothing here saves on its
@@ -37,6 +39,7 @@ from typing import Dict, Iterable, List, Optional
 
 import yaml
 
+from orchestrator.Core import source_patches
 from orchestrator.utils import unified_diff
 from orchestrator.utils.logging import get_logger
 from orchestrator.Core.module_generator import (SHIPPED_TEMPLATE, STAGE_MODULES, module_slug, target_name_collision,
@@ -88,7 +91,7 @@ def _slot_modules(folder: Path) -> List[str]:
 
 def editable_files(folder: Path) -> List[str]:
     """The files of a target folder the edit step lists, in the order of a build: the stage modules with the slot
-    modules, target.yml, the Dockerfiles. Only files that exist; never a runner file."""
+    modules, target.yml, the Dockerfiles, the patches of llama.cpp. Only files that exist; never a runner file."""
     folder = Path(folder)
     found: List[str] = []
     for name in [*STAGE_MODULES, *_slot_modules(folder)]:
@@ -99,6 +102,10 @@ def editable_files(folder: Path) -> List[str]:
         found.append("target.yml")
     found += sorted(p.name for p in folder.iterdir()
                     if p.is_file() and not p.is_symlink() and p.name.lower().startswith("dockerfile"))
+    patches = folder / source_patches.FOLDER
+    if patches.is_dir() and not patches.is_symlink():
+        found += sorted(rel for p in patches.iterdir() if p.is_file() and not p.is_symlink()
+                        and source_patches.is_patch(rel := f"{source_patches.FOLDER}/{p.name}"))
     return [rel for rel in found if Path(rel).name not in RUNNER_FILES]
 
 
@@ -108,6 +115,17 @@ def _marks(text: str) -> Dict[str, object]:
     except (yaml.YAMLError, AttributeError):
         return {}
     return {k: meta.get(k) for k in MARKS if isinstance(meta, dict) and k in meta}
+
+
+def _put(folder: Path, rel: str, text: str) -> None:
+    """Writes a file of the step into `folder`; a patch without a text is no file there."""
+    path = folder / rel
+    if source_patches.is_patch(rel):
+        if not text:
+            path.unlink(missing_ok=True)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+    _write_lf(path, text)
 
 
 def _write_lf(path: Path, text: str) -> None:
@@ -158,6 +176,35 @@ class ModuleEdit:
 
     def set_text(self, rel: str, text: str) -> None:
         self.texts[self._known(rel)] = str(text)
+
+    def add_patch(self, name: str, text: str) -> str:
+        """Adds a patch of llama.cpp to the module by its file name, or replaces the one of that name; written with
+        the save like every edit. Returns its place in the folder. ValueError with the reason when it fails its
+        checks."""
+        rel = source_patches.rel_of(name)
+        text = str(text).replace("\r\n", "\n")
+        problems = source_patches.problems(rel, text)
+        if problems:
+            raise ValueError(bullets(problems))
+        self._hold(rel)
+        self.texts[rel] = text
+        return rel
+
+    def remove_patch(self, name: str) -> str:
+        """Takes a patch out of the module with the next save (its text empty until then)."""
+        rel = self._known(name if "/" in str(name) else f"{source_patches.FOLDER}/{name}")
+        if not source_patches.is_patch(rel):
+            raise ValueError(say("module.edit.no_add", file=rel))
+        self.texts[rel] = ""
+        return rel
+
+    def _hold(self, rel: str) -> None:
+        """Takes a patch the module does not have yet into the step, without a text (new lists: a copy of this step
+        that tries a proposal keeps its own)."""
+        if rel not in self.texts:
+            self.files = [*self.files, rel]
+            self.generated = {**self.generated, rel: ""}
+            self.texts = {**self.texts, rel: ""}
 
     def reset(self, rel: Optional[str] = None) -> None:
         """Back to the text the file had when the step opened (one file, or all)."""
@@ -246,27 +293,48 @@ class ModuleEdit:
         names = [self._known(rel)] if rel else self.changed()
         out: List[str] = []
         for name in names:
+            old, new = f"a/{name}", f"b/{name}"
+            if source_patches.is_patch(name):      # a patch without a text is no file
+                old = old if self.generated[name] else unified_diff.DEV_NULL
+                new = new if self.texts[name] else unified_diff.DEV_NULL
             lines = difflib.unified_diff(self.generated[name].splitlines(keepends=True),
-                                         self.texts[name].splitlines(keepends=True), f"a/{name}", f"b/{name}")
+                                         self.texts[name].splitlines(keepends=True), old, new)
             for line in lines:
                 out.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
         return "".join(out)
 
     def apply_diff(self, diff_text: str) -> List[str]:
         """Applies a unified diff (a proposal of an AI or a person) to the current texts, all or nothing. Returns
-        the files it changed. ValueError when a file is not one of this step (the runner never is), when a file would
-        be added or deleted, or when a hunk does not match the current text."""
+        the files it changed. ValueError when a file is not one of this step (the runner never is), when a file other
+        than a patch of llama.cpp would be added or deleted, or when a hunk does not match the current text."""
         patches = _parse_diff(diff_text)
         if not patches:
             raise ValueError(say("module.edit.empty_diff"))
         new_texts = dict(self.texts)
+        added: List[str] = []
         for old_name, new_name, hunks in patches:
+            one = new_name if old_name == unified_diff.DEV_NULL else old_name
+            if unified_diff.DEV_NULL in (old_name, new_name) and source_patches.is_patch(one):
+                if old_name == unified_diff.DEV_NULL:
+                    if new_texts.get(one):
+                        raise ValueError(say("module.patch.exists", file=one))
+                    if one not in self.texts and one not in added:
+                        added.append(one)
+                    new_texts[one] = ""
+                else:
+                    self._known(one)
+                new_texts[one] = _apply_hunks(one, new_texts[one], hunks)
+                if new_name == unified_diff.DEV_NULL and new_texts[one]:
+                    raise ValueError(say("module.patch.not_empty", file=one))
+                continue
             if "/dev/null" in (old_name, new_name):
                 raise ValueError(say("module.edit.no_add", file=new_name if old_name == '/dev/null' else old_name))
             if old_name != new_name:
                 raise ValueError(say("module.edit.no_rename", old=old_name, new=new_name))
-            rel = self._known(old_name)
+            rel = old_name if old_name in added else self._known(old_name)
             new_texts[rel] = _apply_hunks(rel, new_texts[rel], hunks)
+        for rel in added:
+            self._hold(rel)
         changed = [rel for rel in self.files if new_texts[rel] != self.texts[rel]]
         self.texts = new_texts
         return changed
@@ -284,7 +352,7 @@ class ModuleEdit:
             copy = Path(scratch) / self.folder.name
             shutil.copytree(self.folder, copy, symlinks=True)
             for rel in self.changed():
-                _write_lf(copy / rel, self.texts[rel])
+                _put(copy, rel, self.texts[rel])
             problems += validate_target_folder(copy, self.template_dir)
         return problems
 
@@ -296,7 +364,7 @@ class ModuleEdit:
             raise EditRefused(problems)
         written = self.changed()
         for rel in written:
-            _write_lf(self.folder / rel, self.texts[rel])
+            _put(self.folder, rel, self.texts[rel])
             self.generated[rel] = self.texts[rel]
         if written:
             self._record_change(written)

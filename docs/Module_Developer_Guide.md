@@ -79,6 +79,7 @@ targets/Rockchip/
 | `modules/source_module.sh`, `config_module.sh`, `convert_module.sh`, `target_module.sh` | yes | The four stages of the build ([section 6](#6-the-build-stages)). |
 | `modules/rotate_module.sh` | optional | A step between convert and target that may change the full-precision intermediate (none is shipped; see [section 6](#6-the-build-stages)); runs when the `stages:` block names `rotate` in `between_convert_and_target` (a target without the block: when the file exists). |
 | `modules/benchmark_module.sh` | optional | Never run by a build: it measures the build host, and a model for a board is measured on the board. |
+| `modules/patches/*.patch` | optional | The module's own changes of llama.cpp, as unified diffs against the version llmcf builds. The target stage applies them in the order of their names to a copy of the image's source and builds the board's `llama-cli` and `llama-server` from it; conversion and quantization run with the image's unpatched tools. A patch that does not fit stops the build. The package's `README.md` and `MANIFEST.json` name each patch with its SHA256. A patch changes text files below llama.cpp's folder only (512 KB each, at most 20), and nothing in it may download or switch on what llmcf keeps off. Add and remove them with [`module edit`](CLI_Usage.md#module-edit) or in the edit window. |
 | `scripts/` | optional | Helper scripts; copied into the image next to `modules/`. |
 
 ## 3. Creating a target

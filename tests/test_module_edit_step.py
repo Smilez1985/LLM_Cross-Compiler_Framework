@@ -109,7 +109,7 @@ def test_a_diff_is_applied_all_or_nothing_and_never_to_the_runner(module):
     assert edit.apply_diff(proposal.diff()) == [rel] and edit.texts == proposal.texts
     with pytest.raises(ValueError, match="never edited"):
         ModuleEdit(module).apply_diff("--- a/modules/build.sh\n+++ b/modules/build.sh\n@@ -1 +1 @@\n-a\n+b\n")
-    with pytest.raises(ValueError, match="neither adds nor deletes"):
+    with pytest.raises(ValueError, match="adds and deletes no file"):
         ModuleEdit(module).apply_diff("--- /dev/null\n+++ b/modules/new_module.sh\n@@ -0,0 +1 @@\n+echo\n")
     fresh = ModuleEdit(module)
     with pytest.raises(ValueError, match="does not match"):

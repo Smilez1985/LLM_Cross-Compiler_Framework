@@ -127,6 +127,20 @@ TEXTS = {
         "module.gen.gpu_switch": "the GPU template has no builder and runtime stage, CUDA_SOURCE or CUDA_VERSION to "
                                  "switch to the prebuilt image",
         "module.gen.profile": "profile: expected a parsed hardware profile of the target",
+        # a module's own changes of llama.cpp (Core/source_patches.py)
+        "module.patch.name": "{name}: a patch of llama.cpp is a file modules/patches/NAME.patch, its name in "
+                             "lower-case letters, digits, '.', '_' and '-'",
+        "module.patch.large": "{file}: larger than the {size} KB a patch may have",
+        "module.patch.many": "a module carries at most {count} patches of llama.cpp",
+        "module.patch.text_only": "{file}: changes a binary file, a link or a submodule; a patch changes text "
+                                  "files only",
+        "module.patch.unreadable": "{file}: not a readable unified diff ({why})",
+        "module.patch.no_diff": "{file}: changes no file (no '--- a/...' and '+++ b/...' lines with hunks)",
+        "module.patch.path": "{file}: '{path}' is no path below llama.cpp's folder",
+        "module.patch.fetches": "{file}: {path} would download something or build in what the framework keeps off: "
+                                "{line}",
+        "module.patch.exists": "{file}: exists already; the diff would add it",
+        "module.patch.not_empty": "{file}: the diff would delete it, but not all of its lines match",
         "module.edit.refused": "The module was not saved, a check failed:\n{problems}",
         "module.edit.variables": "The variables were not taken:\n{problems}",
         "module.edit.no_target": "{name}: no target folder (target.yml is missing)",
@@ -145,7 +159,7 @@ TEXTS = {
             "These formats need {files}, which {name} does not have; the edit step adds no file: make the module "
             "again with these formats."),
         "module.edit.empty_diff": "the diff changes no file (no '--- a/...' and '+++ b/...' lines with hunks)",
-        "module.edit.no_add": "{file}: the edit step neither adds nor deletes a file",
+        "module.edit.no_add": "{file}: the edit step adds and deletes no file except patches in modules/patches",
         "module.edit.no_rename": "{old} -> {new}: the edit step does not rename files",
         "module.edit.mark": (
             "target.yml: the mark metadata.{field} ({value}) may not be removed or changed here; the framework sets "
@@ -602,6 +616,19 @@ TEXTS = {
         "module.gen.gpu_switch": "der GPU-Vorlage fehlen die Stufen builder und runtime, CUDA_SOURCE oder "
                                  "CUDA_VERSION, um auf das fertige Image umzuschalten",
         "module.gen.profile": "profile: ein eingelesenes Hardware-Profil des Targets wird erwartet",
+        "module.patch.name": "{name}: Ein Patch für llama.cpp ist eine Datei modules/patches/NAME.patch, der Name aus "
+                             "Kleinbuchstaben, Ziffern, '.', '_' und '-'",
+        "module.patch.large": "{file}: größer als die {size} KB, die ein Patch haben darf",
+        "module.patch.many": "ein Modul trägt höchstens {count} Patches für llama.cpp",
+        "module.patch.text_only": "{file}: ändert eine Binärdatei, einen Link oder ein Submodul; ein Patch ändert nur "
+                                  "Textdateien",
+        "module.patch.unreadable": "{file}: kein lesbarer Unified-Diff ({why})",
+        "module.patch.no_diff": "{file}: ändert keine Datei (keine Zeilen '--- a/...' und '+++ b/...' mit Abschnitten)",
+        "module.patch.path": "{file}: „{path}“ ist kein Pfad unterhalb des Ordners von llama.cpp",
+        "module.patch.fetches": "{file}: {path} würde etwas herunterladen oder einbauen, was das Framework "
+                                "ausgeschaltet lässt: {line}",
+        "module.patch.exists": "{file}: gibt es schon; der Diff würde sie hinzufügen",
+        "module.patch.not_empty": "{file}: Der Diff würde sie löschen, aber nicht alle ihre Zeilen passen",
         "module.edit.refused": "Das Modul wurde nicht gespeichert, eine Prüfung ist fehlgeschlagen:\n{problems}",
         "module.edit.variables": "Die Variablen wurden nicht übernommen:\n{problems}",
         "module.edit.no_target": "{name}: kein Target-Ordner (target.yml fehlt)",
@@ -622,7 +649,8 @@ TEXTS = {
             "erstelle das Modul mit diesen Formaten neu."),
         "module.edit.empty_diff":
             "das Diff ändert keine Datei (keine Zeilen '--- a/...' und '+++ b/...' mit Abschnitten)",
-        "module.edit.no_add": "{file}: der Bearbeitungsschritt fügt keine Datei hinzu und löscht keine",
+        "module.edit.no_add": "{file}: der Bearbeitungsschritt fügt außer Patches in modules/patches keine Datei hinzu "
+                              "und löscht keine",
         "module.edit.no_rename": "{old} -> {new}: der Bearbeitungsschritt benennt keine Dateien um",
         "module.edit.mark": (
             "target.yml: die Markierung metadata.{field} ({value}) darf hier nicht entfernt oder geändert werden; "

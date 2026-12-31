@@ -484,6 +484,10 @@ TEXTS = {
         "bld.edit.remade_finish": "The pages changed since the files were made, so they were made again (the edits "
                                   "made before are gone). Check them and click Finish again.",
         "bld.edit.apply_title": "Apply a diff",
+        "bld.edit.patch": "Add llama.cpp Patch...",
+        "bld.edit.patch_title": "Add a patch of llama.cpp",
+        "bld.edit.patch_failed": "The patch was not added:\n{reason}",
+        "bld.edit.remove_patch": "Remove Patch",
         "bld.edit.apply_failed": "The diff was not applied:\n{reason}",
         "bld.edit.saved": "Saved: {files}",
         "bld.edit.open_failed": "The files of {target} cannot be opened:\n{reason}",
@@ -1116,6 +1120,10 @@ TEXTS = {
                                   "neu erzeugt (die Änderungen von vorher sind weg). Prüfe sie und klicke noch einmal "
                                   "auf Finish.",
         "bld.edit.apply_title": "Diff anwenden",
+        "bld.edit.patch": "llama.cpp-Patch hinzufügen...",
+        "bld.edit.patch_title": "Patch für llama.cpp hinzufügen",
+        "bld.edit.patch_failed": "Der Patch wurde nicht hinzugefügt:\n{reason}",
+        "bld.edit.remove_patch": "Patch entfernen",
         "bld.edit.apply_failed": "Der Diff wurde nicht angewendet:\n{reason}",
         "bld.edit.saved": "Gespeichert: {files}",
         "bld.edit.open_failed": "Die Dateien von {target} lassen sich nicht öffnen:\n{reason}",

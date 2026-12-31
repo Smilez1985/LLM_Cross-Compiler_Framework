@@ -1003,6 +1003,11 @@ def generate_ai(ctx: FrameworkContext, probe_file, provider: Optional[str], mode
 @click.option('--apply', 'patch_file', type=click.Path(exists=True, dir_okay=False), default=None,
               help="Apply a unified diff (an AI's proposal, or one written by hand) to the files first; it is shown "
                    "and checked like any edit, and saved only on your yes")
+@click.option('--patch', 'add_patches', multiple=True, type=click.Path(exists=True, dir_okay=False), metavar='FILE',
+              help="Add a patch of llama.cpp to the module (repeatable; one of the same name is replaced): the board's "
+                   "llama-cli and llama-server are built with it")
+@click.option('--remove-patch', 'remove_patches', multiple=True, metavar='NAME',
+              help="Take a patch of llama.cpp out of the module (repeatable)")
 @click.option('--variables', 'variables_file', type=click.Path(exists=True, dir_okay=False), default=None,
               help="Change the module's template variables (its output formats, as YAML or JSON) first: the files "
                    "that hold them are made anew from the template, shown as their diff and checked like any edit")
@@ -1014,16 +1019,18 @@ def generate_ai(ctx: FrameworkContext, probe_file, provider: Optional[str], mode
                    "default) instead of opening them as YAML")
 @pass_context
 def module_edit(ctx: FrameworkContext, target: str, files: tuple, patch_file: Optional[str],
-                variables_file: Optional[str], set_values: tuple = (), ask_values: bool = False):
+                variables_file: Optional[str], set_values: tuple = (), ask_values: bool = False,
+                add_patches: tuple = (), remove_patches: tuple = ()):
     """Edit the files of a target module: the "edit all files" step of the module wizard
 
     A module made from the general template shows its template variables first (its output formats, as YAML in
     $EDITOR): a changed value makes the files that hold them anew from the template. Then the stage modules, the slot
-    modules, target.yml and the Dockerfile (never the framework's stage runner) open in $EDITOR; the diff against the
-    saved files is shown, the checks run again (validate_target_folder), and the files are written only when every
-    check passes and you say yes.
+    modules, target.yml, the Dockerfile and the module's patches of llama.cpp (never the framework's stage runner) open
+    in $EDITOR; the diff against the saved files is shown, the checks run again (validate_target_folder), and the files
+    are written only when every check passes and you say yes.
     """
     from orchestrator.Core.module_edit import EditRefused, ModuleEdit
+    from orchestrator.Core.source_patches import patch_name
     folder = _module_folder(_target_folders(ctx)[1], target)
     try:
         session = ModuleEdit(folder)
@@ -1032,6 +1039,10 @@ def module_edit(ctx: FrameworkContext, target: str, files: tuple, patch_file: Op
         sys.exit(1)
     try:
         chosen = [session._known(f) for f in files]
+        for name in remove_patches:
+            session.remove_patch(name)
+        for path in add_patches:
+            session.add_patch(patch_name(Path(path)), Path(path).read_text(encoding="utf-8"))
         if variables_file:
             _apply_variables_file(session, variables_file)
         if set_values or ask_values:
@@ -1045,7 +1056,7 @@ def module_edit(ctx: FrameworkContext, target: str, files: tuple, patch_file: Op
     except (OSError, UnicodeDecodeError, ValueError) as e:
         console.print(f"[red]{escape(_printable(e))}[/red]")
         sys.exit(1)
-    by_values = bool(set_values or ask_values)
+    by_values = bool(set_values or ask_values or add_patches or remove_patches)
     to_edit = chosen or ([] if (patch_file or variables_file or by_values) else session.files)
     console.print(f"The files of {escape(folder.name)}: {', '.join(session.files)} (never the framework's stage "
                   "runner).")
