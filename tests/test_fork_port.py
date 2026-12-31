@@ -96,13 +96,15 @@ def ported(reader, ditto=None):
 
 
 def applied(tmp_path, patch, files):
-    """The files after git applied the patch, as the target stage does it."""
+    """The files after git applied the patch, as the target stage does it: in a Linux image, whose git leaves the line
+    ends as they are (git for Windows changes them in what it writes)."""
     root = tmp_path / "source"
     for name, text in files.items():
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         (root / name).write_bytes(text.encode())
     (tmp_path / "x.patch").write_bytes(patch.encode())
-    subprocess.run(["git", "apply", "--whitespace=nowarn", str(tmp_path / "x.patch")], cwd=root, check=True,
+    subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--whitespace=nowarn", str(tmp_path / "x.patch")],
+                   cwd=root, check=True,
                    env={**os.environ, "GIT_CEILING_DIRECTORIES": str(tmp_path)})
     return {p.relative_to(root).as_posix(): p.read_bytes().decode() for p in root.rglob("*") if p.is_file()}
 
