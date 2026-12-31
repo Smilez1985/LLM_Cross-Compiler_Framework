@@ -129,6 +129,9 @@ write_build_info() {
     if [ -s "$TOKENIZER_REPORT" ]; then   # the tokenizer and chat-template check (check_tokenizer)
         conversion="$conversion, \"tokenizer_check\": $(cat "$TOKENIZER_REPORT")"
     fi
+    if [ "$BOARD_PATCHES" != "none" ]; then   # the module's patches the board's programs were built with
+        conversion="$conversion, \"llama_cpp_patches\": \"$BOARD_PATCHES\""
+    fi
     cat > "$OUTPUT_DIR/build_info.json" <<EOF
 {"model": "$MODEL_NAME", "format": "$FORMAT", "board": "${BOARD:-default}", "quantization": "$QUANT_TYPE", "llama_cpp": "$(cat "$LLAMA_BASE/.llama_cpp_tag" 2>/dev/null || echo unknown)"$conversion}
 EOF
@@ -977,7 +980,6 @@ main() {
         || die "No artifact in $OUTPUT_DIR for quantization '$QUANT_TYPE'."
 
     check_tokenizer
-    write_build_info
     if [ "$BOARD_PACKAGE" = "1" ] || [ "${PACKAGE_REQUESTED:-0}" = "1" ]; then
         if [ "$FORMAT" = "gguf" ]; then
             package_for_board
@@ -985,6 +987,7 @@ main() {
             package_declared_format
         fi
     fi
+    write_build_info   # after the package: it names the patches the package was built with
 
     echo "=== Artifacts ==="
     ls -la "$OUTPUT_DIR"

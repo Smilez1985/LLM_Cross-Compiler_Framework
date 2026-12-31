@@ -28,14 +28,13 @@ config stage's block) as edits with their diff, checked like any edit; the files
 propose changed variable values the same way (`variables_diff`).
 """
 
-import difflib
 import os
 import re
 import secrets
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional
+from typing import TYPE_CHECKING, Dict, Iterable, List, Optional
 
 import yaml
 
@@ -46,6 +45,9 @@ from orchestrator.Core.module_generator import (SHIPPED_TEMPLATE, STAGE_MODULES,
                                                 validate_target_folder)
 from orchestrator.utils.fields import dict_field
 from orchestrator.utils.said import bullets, say
+
+if TYPE_CHECKING:
+    from orchestrator.Core.fork_port import Port
 
 # The runner of every build is the framework's runtime layer; a target's own runner files are ignored by builds
 # (runtime_layer.own_runner_note). None of them is ever offered for editing.
@@ -160,6 +162,9 @@ class ModuleEdit:
         # A repair of a failed build (Core/module_test.py): {"how": "by hand" | "proposal", "by": who proposed,
         # "summary"}; None: an edit. A save records it in the module's build test record.
         self.repair: Optional[Dict[str, str]] = None
+        # The patches that bring a fork's changes (Core/fork_port.py): place -> the archive's variant they come from,
+        # None for one that is another patch now. A save records them, so a passed build can speak for the variant.
+        self.ports: Dict[str, Optional[Dict[str, str]]] = {}
 
     # --- the texts -------------------------------------------------------------------------------------------------
 
@@ -188,6 +193,14 @@ class ModuleEdit:
             raise ValueError(bullets(problems))
         self._hold(rel)
         self.texts[rel] = text
+        self.ports[rel] = None
+        return rel
+
+    def add_port(self, port: "Port") -> str:
+        """Adds a fork's changes, brought to llmcf's version, as a patch (Core/fork_port.py); an earlier one of the
+        same fork is replaced. Returns its place in the folder; ValueError as add_patch."""
+        rel = self.add_patch(port.name, port.patch)
+        self.ports[rel] = dict(port.variant)
         return rel
 
     def remove_patch(self, name: str) -> str:
@@ -297,10 +310,7 @@ class ModuleEdit:
             if source_patches.is_patch(name):      # a patch without a text is no file
                 old = old if self.generated[name] else unified_diff.DEV_NULL
                 new = new if self.texts[name] else unified_diff.DEV_NULL
-            lines = difflib.unified_diff(self.generated[name].splitlines(keepends=True),
-                                         self.texts[name].splitlines(keepends=True), old, new)
-            for line in lines:
-                out.append(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n")
+            out.append(unified_diff.make(self.generated[name], self.texts[name], old, new))
         return "".join(out)
 
     def apply_diff(self, diff_text: str) -> List[str]:
@@ -377,7 +387,9 @@ class ModuleEdit:
         repair = self.repair or {}
         try:
             record_change(self.folder, files=written, how=repair.get("how", "edit"), by=repair.get("by", "person"),
-                          summary=repair.get("summary", ""))
+                          summary=repair.get("summary", ""),
+                          ports={rel: self.ports.get(rel) if self.texts[rel] else None for rel in written
+                                 if rel in self.ports or (source_patches.is_patch(rel) and not self.texts[rel])})
         except Exception as e:  # noqa: BLE001 - the files are saved; only the history line is missing
             get_logger(__name__).warning(f"The repair of {self.folder.name} was not recorded: {e}")
 

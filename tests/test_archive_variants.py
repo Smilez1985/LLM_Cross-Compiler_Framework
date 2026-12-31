@@ -10,7 +10,7 @@ import pytest
 
 from orchestrator.Core import archive_variants as av
 from orchestrator.Core.archive_claims import check_fact
-from orchestrator.Core.archive_variants import FactOffer
+from orchestrator.Core.archive_variants import FactOffer, built, lines
 from orchestrator.Core.ditto_archive import ArchiveError, Candidate, DittoArchive, set_level
 from orchestrator.Core.research_questions import QUESTIONS_MAX, research_questions, variant_question
 from orchestrator.schemas.archive import APPLIES_MAX, ArchiveEntry, CompetingClaim, VariantFact
@@ -216,6 +216,28 @@ class TestTheQuestions:
         assert len(research_questions({"SOC_MODEL": "RK3588"}, many)) == QUESTIONS_MAX
 
 
+class TestABuild:
+    PORT = {"key": KEY, "value_type": "number", "value": "8 tops", "version": "b11429"}
+
+    def test_a_build_with_the_variant_s_changes_makes_it_work_with_that_version(self, deviating):
+        _rag, archive = deviating
+        assert archive.describe(fact("state")).entry.competing[0].state == "broken"
+        result = archive.describe(built(self.PORT, "my_board", "build_1"))
+        assert result.outcome == "described"
+        found = variant(archive)
+        assert (found.state, found.state_fact.words, found.state_fact.address, found.state_fact.origin,
+                found.state_fact.quote) == ("works", "b11429", "build:build_1", "build", "")
+        assert "says nothing about how they run on the board" in found.state_fact.text
+        assert any(line.startswith("State: works with b11429: The hardware module my_board was built")
+                   for line in lines(found))
+        assert archive.describe(built(self.PORT, "my_board", "build_1")).outcome == "unchanged"
+        assert archive.describe(fact("state")).entry.competing[0].state == "broken", "a newer page says otherwise"
+
+    def test_a_variant_the_archive_no_longer_has_is_dropped(self, deviating):
+        result = deviating[1].describe(built({**self.PORT, "value": "5 tops"}, "my_board", "build_1"))
+        assert result.outcome == "dropped" and "no variant" in result.reason
+
+
 class TestTheTool:
     ARGS = {"key": KEY, "value_type": "number", "value": "8 TOPS",
             "sentence": "The value belongs to an overclocked NPU.",
@@ -279,6 +301,16 @@ class TestTheStoreService:
         assert archive.unconfirm_variant(entry.id, "8 TOPS").competing[0].status == "unconfirmed"
         assert records(service)[-2:] == [("archive.variant", "started"), ("archive.variant", "ok")]
         assert archive.delete_variant(entry.id, "8 TOPS").competing == []
+
+    def test_a_build_marks_a_variant_only_when_the_service_s_records_show_it(self, service):  # noqa: F811
+        from orchestrator.store_service.run_store import RECORDS_MARKER
+        archive, _entry = self.stored(service)
+        port = {"key": KEY, "value_type": "number", "value": "8 tops", "version": "b11429"}
+        offer = built(port, "my_board", "b1")
+        assert archive.describe(offer).outcome == "described", "the records are the person's own until they moved"
+        (service.folder / RECORDS_MARKER).write_text("{}")
+        assert "do not show this" in archive.describe(offer).reason
+        assert archive.describe(fact()).outcome == "described", "a page's fact needs no build"
 
     @pytest.mark.parametrize("actor", ["", "ditto", "mcp"])
     def test_only_the_person_acts_on_a_variant(self, service, actor):  # noqa: F811

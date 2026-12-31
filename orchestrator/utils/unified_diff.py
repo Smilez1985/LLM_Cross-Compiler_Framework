@@ -6,9 +6,11 @@ module, Core/module_edit.py, and the upstream pull request, Core/github_pull_req
 `parse` returns each file's old and new name (without the `a/` and `b/` prefixes; `/dev/null` for an added or deleted
 file) and its hunks; `apply_hunks` applies the hunks of one file to its text, all or nothing: a hunk whose context is
 not at its line is looked for once more in the whole text and taken only where it fits exactly once, else ValueError.
-Nothing here reads or writes a file.
+`make` writes
+the diff between two texts. Nothing here reads or writes a file.
 """
 
+import difflib
 import re
 from typing import Iterable, List, Tuple
 
@@ -91,4 +93,10 @@ def apply_hunks(rel: str, text: str, hunks: Iterable[Hunk]) -> str:
     return "".join(lines)
 
 
-__all__ = ["DEV_NULL", "FilePatch", "HUNK", "Hunk", "apply_hunks", "parse", "strip_prefix"]
+def make(before: str, after: str, old: str, new: str) -> str:
+    """The unified diff from `before` to `after`; `old` and `new` are the names on its `---` and `+++` lines."""
+    lines = difflib.unified_diff(before.splitlines(keepends=True), after.splitlines(keepends=True), old, new)
+    return "".join(line if line.endswith("\n") else line + "\n\\ No newline at end of file\n" for line in lines)
+
+
+__all__ = ["DEV_NULL", "FilePatch", "HUNK", "Hunk", "apply_hunks", "make", "parse", "strip_prefix"]

@@ -24,7 +24,7 @@ import shutil
 import re
 import zipfile
 from pathlib import Path
-from typing import Callable, Dict, List, Optional, Any, Tuple
+from typing import Callable, Dict, List, Mapping, Optional, Any, Tuple
 from dataclasses import dataclass, field, asdict
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
@@ -1004,6 +1004,19 @@ class BuildEngine:
                 self._running.discard(bid)
                 self._settled.discard(bid)
                 self.__dict__.get("_meters", {}).pop(bid, None)
+
+    def _built_ports(self, config: BuildConfiguration, info: Mapping[str, Any]) -> List[Dict[str, str]]:
+        """The variants of Ditto's archive whose fork's changes this build's board programs were built with
+        (module_test.built_ports): by the patches the target stage wrote into build_info.json."""
+        if not info.get("llama_cpp_patches"):
+            return []
+        from orchestrator.Core.module_test import built_ports
+        try:
+            folder = self.resolve_target_dir(config.target_arch)
+            return built_ports(folder, info["llama_cpp_patches"], info.get("llama_cpp")) if folder else []
+        except (OSError, ValueError) as e:   # the target's folder is gone: the build stands, nothing is learnt
+            self.logger.warning(f"Build {config.build_id}: its patches could not be looked up: {e}")
+            return []
 
     def _mark_module(self, config: BuildConfiguration, prog: "BuildProgress", outcome: "BuildStatus") -> None:
         """A generated module's build test (Core/module_test.py): a completed build (its target stage passed, the
@@ -3151,6 +3164,9 @@ class BuildEngine:
             conversion = info.get("conversion")
             progress.result = {"quantization": info["quantization"], "board": info["board"], "functional_test":
                                conversion.get("functional_test") if isinstance(conversion, dict) else None}
+            ports = self._built_ports(config, info)
+            if ports:
+                progress.result["ports"] = ports
         estimate = self._memory_estimate(config)
         if estimate is not None:   # the estimate before the build next to the real size, for later calibration
             real = next((a["bytes"] for a in artifacts if a["file"] == primary), None)

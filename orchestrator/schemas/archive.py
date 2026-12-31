@@ -18,7 +18,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Dict, List, Literal, Optional, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 # What an entry rests on: two independent sources, the manufacturer's own page, or a build or test of the framework
 Ground = Literal["sources", "vendor", "tested"]
@@ -117,6 +117,11 @@ def valid_key(key: object) -> bool:
     return isinstance(key, str) and bool(_KEY.match(key))
 
 
+def is_build(item: object) -> bool:
+    """Whether an evidence item is the label of a build of the framework."""
+    return isinstance(item, str) and item.startswith("build:") and _LABEL.match(item) is not None
+
+
 def valid_evidence(item: object) -> bool:
     """A public https address (at most EVIDENCE_LENGTH characters) or a build or test label."""
     return isinstance(item, str) and len(item) <= EVIDENCE_LENGTH and bool(_ADDRESS.match(item) or _LABEL.match(item))
@@ -170,12 +175,13 @@ APPLIES_MAX = 5                    # facts about what one variant applies to
 
 class VariantFact(BaseModel):
     """What a page says about a variant: a plain sentence, the words of the quote it rests on, the quote and the page's
-    address, whose origin the framework works out."""
+    address, whose origin the framework works out; or what a build of the framework showed: its sentence, the version
+    and the build's label, without a quote (step 3e)."""
     model_config = ConfigDict(extra="forbid")
 
     text: str = Field(min_length=1, max_length=FACT_TEXT_MAX)
     words: str = Field(default="", max_length=FACT_WORDS_MAX)
-    quote: str = Field(min_length=QUOTE_MIN, max_length=QUOTE_MAX)
+    quote: str = Field(default="", max_length=QUOTE_MAX)
     address: str = Field(max_length=EVIDENCE_LENGTH)
     origin: str = ""
     taken: str = Field(default="", pattern=r"^(?:(?:open|closed|merged) \d{4}-\d{2}-\d{2})?$")   # as `states` below
@@ -183,9 +189,17 @@ class VariantFact(BaseModel):
     @field_validator("address")
     @classmethod
     def _address_is_public(cls, value: str) -> str:
-        if not _ADDRESS.match(value):
+        if not _ADDRESS.match(value) and not is_build(value):
             raise ValueError("a fact's page must be a public https address")
         return value
+
+    @model_validator(mode="after")
+    def _page_has_a_quote(self) -> "VariantFact":
+        if bool(self.quote) == is_build(self.address):
+            raise ValueError("a fact of a page has a quote, a build's has none")
+        if self.quote and len(self.quote) < QUOTE_MIN:
+            raise ValueError(f"a quote has at least {QUOTE_MIN} characters")
+        return self
 
     @field_validator("origin")
     @classmethod

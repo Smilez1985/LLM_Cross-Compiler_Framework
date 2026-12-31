@@ -132,6 +132,26 @@ def test_a_kept_offer_that_cannot_be_read_is_set_aside_never_deleted_or_handed_i
     assert offers.count() == 0 and offers.unreadable() == 1
 
 
+def test_what_a_build_showed_of_a_variant_is_kept_and_handed_in_as_such(switch, tmp_path):
+    from orchestrator.Core.archive_variants import built
+    archive = switch.archive(Config(tmp_path / "state"))
+    key = "chip:rk3588/npu_tops"
+    for value, host in (("6 TOPS", "a"), ("8 TOPS", "b")):
+        assert archive.record(Candidate(key, f"The NPU has {value}.", "sources", [f"https://{host}.example.org/x"],
+                                        "number", value, "web")).entry is not None
+    port = {"key": key, "value_type": "number", "value": "8 tops", "version": "b11429"}
+    switch.down = True
+    assert archive.describe_or_keep(built(port, "my_board", "b1")).reason.startswith("kept")
+    archive.record_or_keep(candidate(1))
+    switch.down = False
+    assert archive.hand_in().handed == 2 and archive.waiting_offers() == 0
+    entry, = archive.read_keys([key])
+    assert entry.competing[0].state == "works" and entry.competing[0].state_fact.address == "build:b1"
+    assert archive.read_keys([candidate(1).key])
+    port["version"] = "b11430"
+    assert archive.describe_or_keep(built(port, "my_board", "b2")).outcome == "described"
+
+
 def test_at_most_so_many_offers_are_kept(switch, tmp_path, monkeypatch):
     monkeypatch.setattr(waiting, "MAX_WAITING", 2)
     archive = switch.archive(Config(tmp_path / "state"))

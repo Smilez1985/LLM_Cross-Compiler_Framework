@@ -995,6 +995,30 @@ def generate_ai(ctx: FrameworkContext, probe_file, provider: Optional[str], mode
     console.print(f"[bold green]✅ Module '{escape(module_name)}' created in {escape(str(path))}[/bold green]")
 
 
+def _take_over_fork(ctx: FrameworkContext, session, key: str, value: str) -> None:
+    """`module edit --fork`: a fork's changes as a patch of the step (Core/fork_port.py); exits with the reason."""
+    from orchestrator.Core.fork_port import PortError, choose, port
+    from orchestrator.Core.github_upstream import UpstreamError
+    from orchestrator.rag.errors import KnowledgeBaseError
+    ctx.require_framework()
+    try:
+        variant = choose(_archive(ctx), key, value)
+        console.print(f"Bringing the changes of {escape(variant.differences.repository)} to llmcf's version of "
+                      "llama.cpp ...")
+        done = port(ctx.manager, variant)
+        rel = session.add_port(done)
+    except (PortError, UpstreamError, KnowledgeBaseError) as e:
+        console.print(f"[red]{escape(_printable(e))}[/red]")
+        sys.exit(1)
+    console.print(f"{escape(rel)}: the changes of {escape(done.fork)} for llama.cpp {escape(done.version)}, "
+                  f"{len(done.files)} file(s).")
+    for path, why in done.solved:
+        console.print(f"[yellow]Ditto wrote the lines in {escape(_printable(path))}; check them: "
+                      f"{escape(_printable(why))}[/yellow]")
+    if done.left_out:
+        console.print(f"Left out, because no build uses them: {escape(_printable(', '.join(done.left_out)))}")
+
+
 @module.command('edit')
 @click.argument('target')
 @click.option('--file', 'files', multiple=True, metavar='FILE',
@@ -1008,6 +1032,12 @@ def generate_ai(ctx: FrameworkContext, probe_file, provider: Optional[str], mode
                    "llama-cli and llama-server are built with it")
 @click.option('--remove-patch', 'remove_patches', multiple=True, metavar='NAME',
               help="Take a patch of llama.cpp out of the module (repeatable)")
+@click.option('--fork', 'fork_key', default=None, metavar='KEY',
+              help="Take over the fork of llama.cpp a variant of this key in Ditto's archive comes from: its changes "
+                   "are brought to llmcf's version of llama.cpp and added as a patch (Ditto writes the lines both "
+                   "changed), shown as a diff and saved only on your yes")
+@click.option('--fork-value', 'fork_value', default='', metavar='VALUE',
+              help="With --fork: which variant, by its value, when several of the key come from a fork")
 @click.option('--variables', 'variables_file', type=click.Path(exists=True, dir_okay=False), default=None,
               help="Change the module's template variables (its output formats, as YAML or JSON) first: the files "
                    "that hold them are made anew from the template, shown as their diff and checked like any edit")
@@ -1020,7 +1050,8 @@ def generate_ai(ctx: FrameworkContext, probe_file, provider: Optional[str], mode
 @pass_context
 def module_edit(ctx: FrameworkContext, target: str, files: tuple, patch_file: Optional[str],
                 variables_file: Optional[str], set_values: tuple = (), ask_values: bool = False,
-                add_patches: tuple = (), remove_patches: tuple = ()):
+                add_patches: tuple = (), remove_patches: tuple = (), fork_key: Optional[str] = None,
+                fork_value: str = ""):
     """Edit the files of a target module: the "edit all files" step of the module wizard
 
     A module made from the general template shows its template variables first (its output formats, as YAML in
@@ -1043,6 +1074,8 @@ def module_edit(ctx: FrameworkContext, target: str, files: tuple, patch_file: Op
             session.remove_patch(name)
         for path in add_patches:
             session.add_patch(patch_name(Path(path)), Path(path).read_text(encoding="utf-8"))
+        if fork_key:
+            _take_over_fork(ctx, session, fork_key, fork_value)
         if variables_file:
             _apply_variables_file(session, variables_file)
         if set_values or ask_values:
@@ -1056,7 +1089,7 @@ def module_edit(ctx: FrameworkContext, target: str, files: tuple, patch_file: Op
     except (OSError, UnicodeDecodeError, ValueError) as e:
         console.print(f"[red]{escape(_printable(e))}[/red]")
         sys.exit(1)
-    by_values = bool(set_values or ask_values or add_patches or remove_patches)
+    by_values = bool(set_values or ask_values or add_patches or remove_patches or fork_key)
     to_edit = chosen or ([] if (patch_file or variables_file or by_values) else session.files)
     console.print(f"The files of {escape(folder.name)}: {', '.join(session.files)} (never the framework's stage "
                   "runner).")

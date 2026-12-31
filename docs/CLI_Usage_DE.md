@@ -3592,6 +3592,7 @@ In der GUI: **Tools > Create Hardware Module...**, Flags-Seite, **Ditto: Abhäng
 ```
 llm-cli module edit TARGET [--file DATEI]... [--apply DIFF_DATEI] [--variables DATEI] [--set FORMAT.PFAD=WERT]...
                     [--ask-values] [--patch DATEI]... [--remove-patch NAME]...
+                    [--fork KEY] [--fork-value WERT]
 ```
 
 Der Schritt „alle Dateien bearbeiten“ für ein Target des Targets-Ordners (nach ID oder Ordnername), der Ort, an dem
@@ -3612,6 +3613,8 @@ wird nichts gespeichert, mit den Gründen; eine Änderung darf die Markierungen 
 | `--apply DIFF_DATEI` | Zuerst einen Unified Diff anwenden (den Vorschlag einer KI oder einen von Hand geschriebenen), ganz oder gar nicht; er wird gezeigt und geprüft wie jede Änderung und nur auf dein Ja gespeichert. Ein Diff, der eine Datei anlegt, löscht oder umbenennt oder den Runner berührt, wird abgelehnt; nur einen Patch in `modules/patches/` darf er anlegen oder löschen. |
 | `--patch DATEI` | Dem Modul einen Patch für llama.cpp hinzufügen (`modules/patches/NAME.patch`, der Name aus dem der Datei gebildet; einer mit gleichem Namen wird ersetzt); wiederholbar. Ein Build wendet ihn auf seine Kopie der llama.cpp-Quelle an und baut daraus `llama-cli` und `llama-server` für das Board. |
 | `--remove-patch NAME` | Einen Patch aus dem Modul nehmen; wiederholbar. |
+| `--fork KEY` | Den Fork von llama.cpp übernehmen, aus dem eine Variante dieses Schlüssels in Dittos Archiv stammt (`llm-cli ditto archive show`). Das Framework liest den Fork und llama.cpp von GitHub und überträgt die Änderungen des Forks auf die Version von llama.cpp, die llmcf baut; Ditto schreibt nur die Zeilen, die beide geändert haben. Das Ergebnis ist ein Patch wie bei `--patch`, als Diff gezeigt, mit den Dateien, in denen Ditto geschrieben hat, und nur auf dein Ja gespeichert. Der Fork wird ganz übernommen, oder du liest, warum nicht. Nach einem abgeschlossenen Build mit Board-Paket markiert das Archiv die Variante als funktionierend mit dieser Version; wie die Programme auf dem Board laufen, sagt der Build nicht. |
+| `--fork-value WERT` | Mit `--fork`: welche Variante, nach ihrem Wert, wenn mehrere des Schlüssels aus einem Fork stammen. |
 | `--variables DATEI` | Für ein Modul aus der allgemeinen Vorlage: zuerst seine Variablen ändern (seine Ausgabeformate, YAML oder JSON); die Dateien, die sie enthalten (`template_variables` und Capabilities in `target.yml`, der Block in `config_module.sh`), werden aus der Vorlage neu erzeugt, als ihr Diff gezeigt und wie jede Änderung geprüft. Ein Format, das eine Datei bräuchte, die das Modul nicht hat, wird abgelehnt (dann das Modul neu erzeugen). Ohne `--file`, `--apply` oder `--variables` öffnen sich zuerst die Variablen in `$EDITOR`, dann die Dateien. |
 | `--set FORMAT.PFAD=WERT` | Einen Wert der Ausgabeformate des Moduls ändern, wie bei `module create --set`; wiederholbar. Die Dateien, die die Variablen enthalten, werden neu erzeugt und als ihr Diff gezeigt. |
 | `--ask-values` | Jeden Wert der Ausgabeformate des Moduls am Terminal abfragen, der aktuelle Wert als Vorgabe, statt sie als YAML zu öffnen. |
@@ -3623,7 +3626,7 @@ llm-cli module edit my_board --apply proposal.diff
 
 In der GUI: **Build > Targets...**, das Target wählen, **Dateien bearbeiten...**: dieselben Dateien mit ihrem Diff,
 **Prüfungen ausführen**, **Diff anwenden...** (`--apply`), **llama.cpp-Patch hinzufügen...** und
-**Patch entfernen** (`--patch`, `--remove-patch`) und **Speichern**, das mit den Gründen abgelehnt wird,
+**Patch entfernen** (`--patch`, `--remove-patch`), **Fork übernehmen...** (`--fork`) und **Speichern**, das mit den Gründen abgelehnt wird,
 solange eine Prüfung scheitert. Eine KI-App oder Ditto kann dort über die GUI-Werkzeuge eine Änderung vorschlagen, als
 Diff im Feld „Vorschlag“: Er wird im Fenster angewendet, markiert und mit einem Rückgängig gelistet, und nur dein
 **Speichern** schreibt ihn. Die Variablen der Vorlage sind dasselbe Formular je Wert wie im Assistenten (mit **YAML (erweitert)**); **Variablen anwenden** erzeugt die Dateien neu.

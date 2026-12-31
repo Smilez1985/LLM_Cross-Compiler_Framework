@@ -52,7 +52,8 @@ from orchestrator.llm.task_prompts import (CANNOT_REASONS, CANNOT_RETRY, CANNOT_
                                            SDK_HINTS, SUMMARY_SYSTEM, base_image_lines, format_listing, healing_parts,
                                            healing_query, is_official_image, knowledge_excerpts, KNOWLEDGE_TOKENS,
                                            module_parts,
-                                           module_query, module_repair_parts, optimizer_parts)
+                                           module_query, module_repair_parts, optimizer_parts,
+                                           PORT_CONFLICT_SYSTEM, port_conflict_parts)
 # Tool calls and results pair up (one implementation, in the tool loop); the names are Ditto's too.
 from orchestrator.llm.tool_loop import (CALL_NOT_RUN, close_open_calls, conversation_is_consistent,  # noqa: F401
                                         open_tool_calls)
@@ -247,6 +248,30 @@ class ModuleRepairAnalysis(BaseModel):
         if len(v) > MODULE_DIFF_CHARS:
             raise ValueError(f"diff is longer than {MODULE_DIFF_CHARS} characters")
         return v
+
+
+class PortedLines(BaseModel):
+    """Ditto's lines for one place a fork and its upstream both changed (Core/fork_port.py): part of a patch the person
+    reviews in the module's edit step."""
+    model_config = ConfigDict(extra="forbid")
+
+    lines: str = Field(description="The complete lines of this place afterwards, with their indentation; empty when "
+                                   "nothing stands there")
+    reason: str = Field(description="One sentence: what was kept of each side and what is uncertain")
+
+    @field_validator("lines")
+    @classmethod
+    def _lines(cls, v: str) -> str:
+        if len(v) > MODULE_DIFF_CHARS:
+            raise ValueError(f"lines is longer than {MODULE_DIFF_CHARS} characters")
+        if re.search(r"^(?:<{7,}|>{7,}|\|{7,}|={7,}$|`{3,})", v, re.MULTILINE):
+            raise ValueError("lines holds a conflict mark or a code fence; give the lines of the file only")
+        return v
+
+    @field_validator("reason")
+    @classmethod
+    def _reason(cls, v: str) -> str:
+        return _limit(v, 300, "reason")
 
 
 class CannotAnswer(BaseModel):
@@ -1037,6 +1062,16 @@ class DittoCoder:
         parts.append("Find why the module's build failed and propose one change to its files as a unified diff.")
         answer = self._structured("healing", MODULE_REPAIR_SYSTEM, "\n\n".join(parts), ModuleRepairAnalysis)
         danger = dangerous_command(answer.diff, answer.root_cause, answer.summary)
+        if danger:
+            raise DittoError(say("dittoerr.danger_repair", danger=danger))
+        return answer
+
+    def solve_port_conflict(self, place: Any, context_info: str) -> PortedLines:
+        """The lines of one place a fork and its upstream both changed (Core/fork_port.Conflict). Raises DittoError; the
+        lines are a proposal the person reviews in the edit step."""
+        answer = self._structured("json", PORT_CONFLICT_SYSTEM,
+                                  "\n\n".join(port_conflict_parts(place, context_info)), PortedLines)
+        danger = dangerous_command(answer.lines, answer.reason)
         if danger:
             raise DittoError(say("dittoerr.danger_repair", danger=danger))
         return answer

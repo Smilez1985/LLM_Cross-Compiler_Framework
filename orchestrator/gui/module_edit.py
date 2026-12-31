@@ -21,6 +21,7 @@ only the person applies and saves them.
 """
 
 import copy
+import threading
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -32,6 +33,7 @@ from PySide6.QtWidgets import (QDialog, QDialogButtonBox, QFileDialog, QHBoxLayo
 from orchestrator.Core.module_edit import EditRefused, ModuleEdit
 from orchestrator.Core.source_patches import is_patch, patch_name
 from orchestrator.gui.plain import button_text, error_text, one_line, plain_box, plain_label, plain_tooltip
+from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.said import in_language, say
 
@@ -61,10 +63,15 @@ def problems_text(problems: List[str], lang: Optional[str] = None) -> str:
 class ModuleEditPanel(QWidget):
     """The files of one ModuleEdit with their diff, the checks and the AI's proposals (see the module docstring)."""
 
-    def __init__(self, parent: Optional[QWidget] = None, registry: Any = None, lang: Optional[str] = None):
+    def __init__(self, parent: Optional[QWidget] = None, registry: Any = None, lang: Optional[str] = None,
+                 framework: Any = None):
         super().__init__(parent)
         self.lang = lang or current_language()
         self.registry = registry
+        self.framework = framework
+        self._fork_token: Optional[object] = None    # the fork being brought over, for the step _fork_edit
+        self._fork_edit: Optional[ModuleEdit] = None
+        worker_relay().done.connect(self._relayed, Qt.ConnectionType.QueuedConnection)
         self.edit: Optional[ModuleEdit] = None
         self.editors: Dict[str, QPlainTextEdit] = {}
         self.binding = None
@@ -170,9 +177,11 @@ class ModuleEditPanel(QWidget):
         self.btn_patch.setObjectName("btn_module_edit_patch")
         self.btn_remove_patch = QPushButton(button_text(self._t("bld.edit.remove_patch")), self)
         self.btn_remove_patch.setObjectName("btn_module_edit_remove_patch")
+        self.btn_fork = QPushButton(button_text(self._t("bld.edit.port")), self)
+        self.btn_fork.setObjectName("btn_module_edit_fork")
         for button, slot in ((self.btn_check, self.run_checks), (self.btn_apply, self.apply_diff_file),
                              (self.btn_reset, self.reset_current), (self.btn_patch, self.add_patch),
-                             (self.btn_remove_patch, self.remove_patch)):
+                             (self.btn_remove_patch, self.remove_patch), (self.btn_fork, self.take_over_fork)):
             button.setAutoDefault(False)
             button.clicked.connect(lambda *_a, s=slot: s())
             row.addWidget(button)
@@ -193,6 +202,7 @@ class ModuleEditPanel(QWidget):
     def _set_enabled(self, on: bool) -> None:
         for widget in (self.btn_check, self.btn_apply, self.btn_reset, self.btn_patch, self.file_list, self.tabs):
             widget.setEnabled(on)
+        self.btn_fork.setEnabled(on and self.framework is not None and self._fork_token is None)
         self._patch_selected()
 
     def _patch_selected(self) -> None:
@@ -567,6 +577,71 @@ class ModuleEditPanel(QWidget):
         self.tabs.setCurrentWidget(self.diff_view)
         return rel
 
+    def take_over_fork(self) -> None:
+        """The person picks a variant of Ditto's archive that comes from a fork; its changes are brought to llmcf's
+        version in the background and arrive in fork_ported (`llm-cli module edit TARGET --fork KEY`)."""
+        from orchestrator.Core.fork_port import variants
+        title = self._t("bld.edit.port.title")
+        try:
+            found = variants(self.framework.ditto_archive) if self.framework.ditto_archive is not None else []
+        except Exception as e:  # noqa: BLE001 - an archive that cannot be opened is said
+            plain_box(self, "critical", title, self._t("bld.edit.port.failed", reason=error_text(e, self.lang)))
+            return
+        if not found:
+            plain_box(self, "information", title, self._t("bld.edit.port.none"))
+            return
+        labels = [f"{i}. {one_line(v.label)}" for i, v in enumerate(found, 1)]
+        label, chosen = QInputDialog.getItem(self, title, self._t("bld.edit.port.pick"), labels, 0, False)
+        if not chosen or label not in labels or self.edit is None:
+            return
+        variant = found[labels.index(label)]
+        self.show_note(self._t("bld.edit.port.running", fork=one_line(variant.differences.repository)))
+        self._fork_edit, token = self.edit, object()
+        self._fork_token = token
+        self.btn_fork.setEnabled(False)
+        framework, relay = self.framework, worker_relay()
+
+        def run() -> None:
+            from orchestrator.Core.fork_port import port
+            try:
+                result: Any = port(framework, variant)
+            except Exception as e:  # noqa: BLE001 - said to the person as the reason
+                result = e
+            relay.done.emit(token, result)
+        threading.Thread(target=run, name="fork-port", daemon=True).start()
+
+    def _relayed(self, token: object, result: Any) -> None:
+        if token is self._fork_token:
+            self.fork_ported(result)
+
+    def fork_ported(self, result: Any) -> Optional[str]:
+        """The fork's changes as a patch among the files, unsaved, with what the person has to check; or the reason. A
+        result for a step that was closed meanwhile is dropped."""
+        self._fork_token = None
+        self.btn_fork.setEnabled(self.edit is not None and self.framework is not None)
+        if self.edit is None or self.edit is not self._fork_edit:
+            return None
+        self.show_note("")
+        before = dict(self.edit.texts)
+        try:
+            if isinstance(result, Exception):
+                raise result
+            rel = self.edit.add_port(result)
+        except Exception as e:  # noqa: BLE001 - whatever stopped it is the reason the person reads
+            plain_box(self, "warning", self._t("bld.edit.port.title"),
+                      self._t("bld.edit.port.failed", reason=error_text(e, self.lang)))
+            return None
+        self._show_texts(before, [rel])
+        self.file_list.setCurrentRow(self.edit.files.index(rel))
+        lines = [self._t("bld.edit.port.done", fork=one_line(result.fork), name=one_line(result.name),
+                         version=one_line(result.version))]
+        lines += [self._t("bld.edit.port.solved", file=one_line(path), reason=one_line(why))
+                  for path, why in result.solved]
+        if result.left_out:
+            lines.append(self._t("bld.edit.port.left_out", files=one_line(", ".join(result.left_out))))
+        self.show_note("\n".join(lines))
+        return rel
+
     def apply_variables(self) -> List[str]:
         """The person applies the variables shown: the files that hold them are made anew (their diff shown); the
         reasons are shown when a value fails its checks."""
@@ -733,7 +808,7 @@ class ModuleEditDialog(QDialog):
             repair_row.addWidget(button)
         repair_row.addStretch(1)
         layout.addLayout(repair_row)
-        self.panel = ModuleEditPanel(self, registry=registry, lang=self.lang)
+        self.panel = ModuleEditPanel(self, registry=registry, lang=self.lang, framework=framework)
         layout.addWidget(self.panel, 1)
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close, self)
         self.btn_save = QPushButton(button_text(ui_text("bld.edit.save", self.lang)), self)

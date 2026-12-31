@@ -221,14 +221,22 @@ class ServiceArchive:
         except StoreNotAnswering as e:
             return RecordResult("unavailable", str(e)[:200])
 
+    @staticmethod
+    def _fact_fields(offer: Any) -> Dict[str, Any]:
+        fields = dataclasses.asdict(offer)
+        fields["page"] = fields.pop("address")   # `address` is the service's own address in a request
+        return fields
+
+    def _send_kept(self, fields: Dict[str, Any]) -> Any:
+        """A kept offer: a fact about a variant names what it is about, an entry does not."""
+        return self._send(fields, "archive.describe" if "about" in fields else "archive.record")
+
     def describe(self, offer: Any) -> Any:
         """Puts what a page says about a variant of an entry on it (DittoArchive.describe, checked in the service). As
         record, it never raises for an archive that cannot be reached or opened."""
         from orchestrator.Core.ditto_archive import RecordResult
         try:
-            fields = dataclasses.asdict(offer)
-            fields["page"] = fields.pop("address")   # `address` is the service's own address in a request
-            return self._send(fields, "archive.describe")
+            return self._send(self._fact_fields(offer), "archive.describe")
         except StoreNotAnswering as e:
             return RecordResult("unavailable", str(e)[:200])
 
@@ -262,13 +270,22 @@ class ServiceArchive:
         handed in later (module text); the kept ones are handed in first once the service answers."""
         if self.waiting is None or self.knowledge.switched_off():
             return self.record(candidate)
-        fields = self._fields(candidate)
+        return self._send_or_keep(self._fields(candidate))
+
+    def describe_or_keep(self, offer: Any) -> Any:
+        """As describe, for what a build showed about a variant (Core/archive_recorder.py): kept as record_or_keep
+        keeps an entry."""
+        if self.waiting is None or self.knowledge.switched_off():
+            return self.describe(offer)
+        return self._send_or_keep(self._fact_fields(offer))
+
+    def _send_or_keep(self, fields: Dict[str, Any]) -> Any:
         if self.waiting.count():
             if not self.knowledge.answering():   # one hello: the offers waiting already need no 30 seconds each
                 return self._keep(fields)
             self.hand_in()
         try:
-            return self._send(fields)
+            return self._send_kept(fields)
         except StoreNotAnswering:
             return self._keep(fields)
 
@@ -279,7 +296,7 @@ class ServiceArchive:
         waiting = self.waiting
         if waiting is None or not waiting.count() or self.knowledge.switched_off() or not self.knowledge.answering():
             return HandedIn(waiting=waiting.count() if waiting is not None else 0)
-        return waiting.hand_in(self._send, stop=(StoreNotAnswering,))
+        return waiting.hand_in(self._send_kept, stop=(StoreNotAnswering,))
 
     # --- the person's own actions (module text) ----------------------------------------------------------------
 

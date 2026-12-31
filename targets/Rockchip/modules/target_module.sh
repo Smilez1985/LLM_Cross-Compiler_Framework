@@ -133,6 +133,9 @@ write_build_info() {
     if [ -s "$TOKENIZER_REPORT" ]; then   # the tokenizer and chat-template check (check_tokenizer)
         conversion="$conversion, \"tokenizer_check\": $(cat "$TOKENIZER_REPORT")"
     fi
+    if [ "$BOARD_PATCHES" != "none" ]; then   # the module's patches the board's programs were built with
+        conversion="$conversion, \"llama_cpp_patches\": \"$BOARD_PATCHES\""
+    fi
     cat > "$OUTPUT_DIR/build_info.json" <<EOF
 {"model": "$MODEL_NAME", "format": "$FORMAT", "board": "$BOARD", "quantization": "${QUANT:-default}", "llama_cpp": "$(cat "$LLAMA_BASE/.llama_cpp_tag" 2>/dev/null || echo unknown)"$conversion}
 EOF
@@ -925,12 +928,12 @@ main() {
 
     quantize_model
     check_tokenizer
-    write_build_info
     if [ "$FORMAT" = "gguf" ] && { [ "$BOARD_PACKAGE" = "1" ] || [ "${PACKAGE_REQUESTED:-0}" = "1" ]; }; then
         package_for_board
     elif [ "${PACKAGE_REQUESTED:-0}" = "1" ]; then
         log_info "No package for the board: a package holds a GGUF model with llama.cpp's programs; a $FORMAT model runs with the Rockchip runtime of the board."
     fi
+    write_build_info   # after the package: it names the patches the package was built with
 
     echo "=== Artifacts ==="
     ls -la "$OUTPUT_DIR"

@@ -944,6 +944,8 @@ def test_the_board_s_programs_are_built_from_a_patched_copy_of_llama_cpp(image):
     named = manifest_of(package)["build"]["llama_cpp"]["patches"].split()
     assert [n.split("@sha256:")[0] for n in named] == ["a.patch", "b.patch"] and len(named[0]) == 7 + 8 + 64
     assert "Changes of llama.cpp:** a.patch@sha256:" in (package / "README.md").read_text()
+    info, = image.root.rglob("build_info.json")
+    assert json.loads(info.read_text())["llama_cpp_patches"].split() == named      # what the framework reads afterwards
 
 
 @needs_bash

@@ -128,6 +128,24 @@ TEXTS = {
                                  "switch to the prebuilt image",
         "module.gen.profile": "profile: expected a parsed hardware profile of the target",
         # a module's own changes of llama.cpp (Core/source_patches.py)
+        "module.port.no_variant": "The archive has no variant of {entry} that comes from a fork of llama.cpp.",
+        "module.port.which": "Several variants of {entry} come from a fork; name one by its value: {values}",
+        "module.port.no_git": "git is missing on this computer; it merges the fork's changes.",
+        "module.port.merge": "{path}: git could not merge the fork's changes.",
+        "module.port.unreadable": "{path}: the fork's change does not fit the text it was made on.",
+        "module.port.too_large": "{path}: the fork changes so much of it that GitHub gives no diff.",
+        "module.port.many": "The fork changes more than {count} files, too many to bring over.",
+        "module.port.removed": "{path}: the fork deletes it, but llama.cpp {version} has changed it since.",
+        "module.port.gone": "{path}: the fork changes it, but llama.cpp {version} no longer has it.",
+        "module.port.taken": "{path}: the fork moves a file here, but llama.cpp {version} has another one there.",
+        "module.port.conflicts_many": "The fork and llama.cpp changed the same lines in {count} places ({files}), more "
+                                      "than the {max} Ditto is asked about.",
+        "module.port.no_ditto": "The fork and llama.cpp changed the same lines in {count} places ({files}). Ditto "
+                                "writes these lines, but it is not set up.",
+        "module.port.conflict_large": "{path}: the lines both changed are too many for Ditto.",
+        "module.port.no_answer": "{path}: Ditto wrote no lines: {why}",
+        "module.port.other": "{fork} comes from {upstream}, not from llama.cpp.",
+        "module.port.nothing": "llama.cpp {version} already has everything {fork} changes.",
         "module.patch.name": "{name}: a patch of llama.cpp is a file modules/patches/NAME.patch, its name in "
                              "lower-case letters, digits, '.', '_' and '-'",
         "module.patch.large": "{file}: larger than the {size} KB a patch may have",
@@ -616,6 +634,26 @@ TEXTS = {
         "module.gen.gpu_switch": "der GPU-Vorlage fehlen die Stufen builder und runtime, CUDA_SOURCE oder "
                                  "CUDA_VERSION, um auf das fertige Image umzuschalten",
         "module.gen.profile": "profile: ein eingelesenes Hardware-Profil des Targets wird erwartet",
+        "module.port.no_variant": "Das Archiv hat keine Variante von {entry}, die aus einem Fork von llama.cpp stammt.",
+        "module.port.which": "Mehrere Varianten von {entry} stammen aus einem Fork; nenne eine mit ihrem Wert: "
+                             "{values}",
+        "module.port.no_git": "Auf diesem Computer fehlt git; es führt die Änderungen des Forks zusammen.",
+        "module.port.merge": "{path}: git konnte die Änderungen des Forks nicht zusammenführen.",
+        "module.port.unreadable": "{path}: Die Änderung des Forks passt nicht zu dem Text, auf dem sie aufbaut.",
+        "module.port.too_large": "{path}: Der Fork ändert so viel daran, dass GitHub keinen Diff liefert.",
+        "module.port.many": "Der Fork ändert mehr als {count} Dateien, zu viele zum Übertragen.",
+        "module.port.removed": "{path}: Der Fork löscht die Datei, llama.cpp {version} hat sie aber seitdem geändert.",
+        "module.port.gone": "{path}: Der Fork ändert die Datei, llama.cpp {version} hat sie aber nicht mehr.",
+        "module.port.taken": "{path}: Der Fork verschiebt eine Datei hierher, llama.cpp {version} hat dort aber eine "
+                             "andere.",
+        "module.port.conflicts_many": "Der Fork und llama.cpp haben an {count} Stellen dieselben Zeilen geändert "
+                                      "({files}), mehr als die {max}, nach denen Ditto gefragt wird.",
+        "module.port.no_ditto": "Der Fork und llama.cpp haben an {count} Stellen dieselben Zeilen geändert ({files}). "
+                                "Diese Zeilen schreibt Ditto, es ist aber nicht eingerichtet.",
+        "module.port.conflict_large": "{path}: Die von beiden geänderten Zeilen sind zu viele für Ditto.",
+        "module.port.no_answer": "{path}: Ditto hat keine Zeilen geschrieben: {why}",
+        "module.port.other": "{fork} stammt von {upstream}, nicht von llama.cpp.",
+        "module.port.nothing": "llama.cpp {version} hat schon alles, was {fork} ändert.",
         "module.patch.name": "{name}: Ein Patch für llama.cpp ist eine Datei modules/patches/NAME.patch, der Name aus "
                              "Kleinbuchstaben, Ziffern, '.', '_' und '-'",
         "module.patch.large": "{file}: größer als die {size} KB, die ein Patch haben darf",

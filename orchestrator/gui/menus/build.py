@@ -64,6 +64,8 @@ CLI_PATHS: Dict[str, str] = {
     "module edit --apply": "btn_targets_edit",
     "module edit --patch": "btn_targets_edit",         # Add llama.cpp Patch... in the step
     "module edit --remove-patch": "btn_targets_edit",
+    "module edit --fork": "btn_targets_edit",          # Take Over a Fork... in the step
+    "module edit --fork-value": "btn_targets_edit",
     "module edit --variables": "btn_targets_edit",   # the step's variables, shown first
     "module edit --set": "btn_targets_edit",           # the step's form per value
     "module edit --ask-values": "btn_targets_edit",

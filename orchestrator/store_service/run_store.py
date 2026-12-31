@@ -38,7 +38,8 @@ visible and audited record; what is there it cannot change.
 `unproved` answers the archive (archive.py): an offer with the ground `tested` is taken only when an ended run here
 teaches exactly it. The service makes the lesson again from its own record with the archive's own extractors
 (Core/archive_extractors.py) and compares the key, the sentence and the value, so neither a changed manifest nor a
-changed request file in the person's account teaches anything. It is asked once the person's records moved into the
+changed request file in the person's account teaches anything. A fact about a variant that names a build for its page
+needs that build's record the same way. It is asked once the person's records moved into the
 service (RECORDS_MARKER; records_switch.py); until then the framework's records are the person's own.
 """
 
@@ -536,9 +537,27 @@ def _lessons_of_request(store: RunStore, name: str) -> Iterator[Any]:
             failed_with=state.get("failed_with")), context)
 
 
+def _unbuilt(folder: Path, offer: Any) -> str:
+    """`unproved` for a fact about a variant: one that rests on a build needs that build's record, completed with this
+    variant's changes in its board programs (archive_variants.built)."""
+    from orchestrator.Core.archive_variants import built
+    if not str(offer.address).startswith("build:") or not (Path(folder) / RECORDS_MARKER).is_file():
+        return ""
+    name = str(offer.address).partition(":")[2]
+    for facts, state in RunStore(folder).ended("build", name) if _ID.fullmatch(name) else ():
+        result = state.get("result")
+        ports = result.get("ports") if state["status"] == "completed" and isinstance(result, dict) else None
+        if any(isinstance(p, dict) and built(p, str(facts.get("target") or ""), name) == offer for p in ports or []):
+            return ""
+    return "the store service's own build records do not show this"
+
+
 def unproved(folder: Path, offer: Any) -> str:
     """Why the archive does not take the offer (an archive Candidate), or "": an offer with the ground `tested` needs
     an ended run of the service's records that teaches exactly it, for each of its labels (module text)."""
+    from orchestrator.Core.archive_variants import FactOffer
+    if isinstance(offer, FactOffer):
+        return _unbuilt(folder, offer)
     from orchestrator.Core.ditto_archive import normalized
     if offer.ground != "tested" or not (Path(folder) / RECORDS_MARKER).is_file():
         return ""

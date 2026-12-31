@@ -184,6 +184,9 @@ class WorkflowState:
     # quantization, the target's pins and the library's cause; None when the library knows no cause or the target's
     # folder gives no pins. What Ditto's archive learns from a failed build (archive_extractors.from_build_status).
     failed_with: Optional[Dict[str, str]] = None
+    # The variants of Ditto's archive its finished builds built a fork's changes of (module_test.built_ports), each with
+    # its build's id and target: the archive marks them (archive_variants.built, archive_recorder.on_build_end).
+    ports: List[Dict[str, str]] = field(default_factory=list)
 
     @property
     def progress_percent(self) -> int:
@@ -477,6 +480,11 @@ class LLMOrchestrator:
                 return False
             time.sleep(min(poll, max(0.0, deadline - time.monotonic())))
 
+    def ports_of(self, request_id: str) -> List[Dict[str, str]]:
+        """The variants of the archive this process's request built (WorkflowState.ports)."""
+        state = self._workflows.get(request_id)
+        return [dict(p) for p in state.ports] if state is not None else []
+
     def _announce_end(self, state: "WorkflowState") -> None:
         """Tells the end listeners once that a request ended (completed, error, cancelled): framework facts only."""
         if state.status not in (OrchestrationStatus.COMPLETED, OrchestrationStatus.ERROR,
@@ -735,6 +743,10 @@ class LLMOrchestrator:
                     published = getattr(status, "published", None)
                     if isinstance(published, str) and published:
                         job.output_path = published  # next to the planned folder when an earlier build is there
+                    result = getattr(status, "result", None)
+                    if state is not None and isinstance(result, dict):
+                        state.ports += [{**p, "build_id": returned_id, "target": str(build_config.target_arch)}
+                                        for p in result.get("ports") or []]
                     return True
                 if status.status == BuildStatus.CANCELLED:
                     job.error_log = "Cancelled by the user."

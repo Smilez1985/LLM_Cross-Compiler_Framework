@@ -9,9 +9,10 @@ ground. The subscriber only queues the work; one worker thread does it, so a cal
 failure is logged once and ignored. A build that ends in this process is offered too, as get_build_status shows it
 (`on_build_end`, the orchestrator's end listener): a build the person ran in the GUI or llmcf that a step of the
 self-healing pattern library healed teaches the archive without any tool call (step 5 of the one log), and so does a
-build that failed with a cause of the library (its lesson, Core/build_lessons.py, DESIGN round 145). The work never
-downloads a model (`local_models_only`): without the embedding model
-on this computer the archive is simply not offered anything.
+build that failed with a cause of the library (its lesson, Core/build_lessons.py, DESIGN round 145). A build of a
+hardware module with the changes of a fork in it marks the variant they come from (`on_ports`, DESIGN round 138,
+step 3e). The work never downloads a model (`local_models_only`): without the embedding model on this computer the
+archive is simply not offered anything.
 
 Once the person's data moved into llmcf-store, an archive that keeps what it cannot hand in (`record_or_keep`, the
 service's archive: store_service/archive_client.py and waiting.py) is offered through it: an offer the service did not
@@ -24,6 +25,7 @@ import threading
 from typing import Any, Callable, Optional
 
 from orchestrator.Core.archive_extractors import ExtractContext, extract
+from orchestrator.Core.archive_variants import FactOffer, built
 from orchestrator.Core.ditto_archive import DittoArchive
 from orchestrator.utils import archive_sources
 from orchestrator.utils.helpers import redact_secrets
@@ -51,6 +53,7 @@ class ArchiveRecorder:
         self.stored = 0
         self._listened = archive_sources.listened_tools(archive.table)
         self.status_of: Optional[Callable[[str], Any]] = None   # a request's get_build_status (attach_archive)
+        self.ports_of: Optional[Callable[[str], Any]] = None    # the forks' changes a request built (attach_archive)
         self._closed = False
         self.check_seconds = CHECK_SECONDS
         # The framework's archive now (attach_archive): after the person's data moved into llmcf-store while this
@@ -108,6 +111,13 @@ class ArchiveRecorder:
         status_of = self.status_of
         self.on_result("get_build_status", None, lambda: status_of(rid))
 
+    def on_ports(self, facts: Any) -> None:
+        """The orchestrator's end listener for hardware modules that carry a fork's changes: each finished build that
+        built them marks the variant of the archive they come from (archive_variants.built)."""
+        rid = str((facts or {}).get("request_id") or "") if isinstance(facts, dict) else ""
+        for port in self.ports_of(rid) if rid and self.ports_of is not None else []:
+            self._put(("ports", built(port, port.get("target", ""), port.get("build_id", ""))))
+
     def _work(self) -> None:
         while True:
             waiting = not self._closed and self._waiting() > 0
@@ -136,6 +146,10 @@ class ArchiveRecorder:
 
     def _offer(self, tool: str, result: Any) -> None:
         from orchestrator.Core.rag_manager import local_models_only
+        if isinstance(result, FactOffer):
+            with local_models_only():
+                self._describe(result)
+            return
         if callable(result):   # a build end: its status, read here
             result = result()
         candidates = extract(tool, result, self.context)
@@ -145,6 +159,18 @@ class ArchiveRecorder:
                 outcome = self._record(candidate)
                 if outcome.outcome in ("created", "merged", "replaced"):
                     self.stored += 1
+
+    def _describe(self, offer: FactOffer) -> Any:
+        """A variant's state from a build, on the archive's own ways of _record."""
+        keeps = callable(getattr(type(self.archive), "describe_or_keep", None))
+        outcome = self.archive.describe_or_keep(offer) if keeps else self.archive.describe(offer)
+        if keeps or outcome.outcome != "unavailable":
+            return outcome
+        moved = self._followed()
+        if moved is None:
+            return outcome
+        self.archive = moved
+        return moved.describe_or_keep(offer)
 
     def _record(self, candidate: Any) -> Any:
         """One offer. When the person's own archive could not take it because their data moved into llmcf-store
@@ -228,12 +254,15 @@ def attach_archive(framework: Any) -> Optional[ArchiveRecorder]:
     if service is not None and callable(add_end_listener):
         recorder.status_of = service.get_status
         unsubscribe = add_end_listener(recorder.on_build_end)
+        recorder.ports_of = getattr(framework.orchestrator, "ports_of", None)
+        no_ports = add_end_listener(recorder.on_ports)
         previous = recorder._unsubscribe
 
         def both() -> None:
             if previous is not None:
                 previous()
             unsubscribe()
+            no_ports()
         recorder._unsubscribe = both
     return recorder
 

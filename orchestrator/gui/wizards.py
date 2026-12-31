@@ -834,7 +834,8 @@ class ModuleCreationWizard(QWizard):
         page.setTitle(ui_text("bld.edit.page"))
         page.setSubTitle(ui_text("bld.edit.page.sub"))
         layout = QVBoxLayout()
-        self.edit_panel = ModuleEditPanel(page, registry=getattr(self.framework_manager, "tool_registry", None))
+        self.edit_panel = ModuleEditPanel(page, registry=getattr(self.framework_manager, "tool_registry", None),
+                                          framework=self.framework_manager)
         layout.addWidget(self.edit_panel)
         page.setLayout(layout)
         return page

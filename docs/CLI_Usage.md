@@ -3439,6 +3439,7 @@ In the GUI: **Tools > Create Hardware Module...**, flags page, **Ditto: Propose 
 ```
 llm-cli module edit TARGET [--file FILE]... [--apply DIFF_FILE] [--variables FILE] [--set FORMAT.PATH=VALUE]...
                     [--ask-values] [--patch FILE]... [--remove-patch NAME]...
+                    [--fork KEY] [--fork-value VALUE]
 ```
 
 The "edit all files" step for a target of the targets folder (by id or folder name), the place where a module is
@@ -3458,6 +3459,8 @@ reasons; an edit may not drop the marks `untested` and `provenance` of `target.y
 | `--apply DIFF_FILE` | Apply a unified diff first (an AI's proposal, or one written by hand), all or nothing; it is shown and checked like any edit and saved only on your yes. A diff that adds, deletes or renames a file, or touches the runner, is refused; only a patch in `modules/patches/` may be added or deleted by one. |
 | `--patch FILE` | Add a patch of llama.cpp to the module (`modules/patches/NAME.patch`, the name made from the file's; one of the same name is replaced); repeatable. A build applies it to its copy of the llama.cpp source and makes the board's `llama-cli` and `llama-server` from it. |
 | `--remove-patch NAME` | Take a patch out of the module; repeatable. |
+| `--fork KEY` | Take over the fork of llama.cpp a variant of this key in Ditto's archive comes from (`llm-cli ditto archive show`). The framework reads the fork and llama.cpp from GitHub and brings the fork's changes to the llama.cpp version llmcf builds; Ditto writes only the lines both changed. The result is a patch as with `--patch`, shown as a diff with the files Ditto wrote in, and saved only on your yes. The fork is taken over whole, or you read why not. After a completed build with a board package the archive marks the variant as working with that version; how the programs run on the board, the build does not say. |
+| `--fork-value VALUE` | With `--fork`: which variant, by its value, when several of the key come from a fork. |
 | `--variables FILE` | For a module made from the general template: change its template variables (its output formats, YAML or JSON) first; the files that hold them (`target.yml`'s `template_variables` and capabilities, the block of `config_module.sh`) are made anew from the template, shown as their diff and checked like any edit. A format that would need a file the module does not have is refused (make the module again). Without `--file`, `--apply` or `--variables`, the variables open first in `$EDITOR`, then the files. |
 | `--set FORMAT.PATH=VALUE` | Change one value of the module's output formats, as in `module create --set`; repeatable. The files that hold the variables are made anew and shown as their diff. |
 | `--ask-values` | Ask for each value of the module's output formats at the terminal, the current value as the default, instead of opening them as YAML. |
@@ -3469,7 +3472,7 @@ llm-cli module edit my_board --apply proposal.diff
 
 In the GUI: **Build > Targets...**, select the target, **Edit Files...**: the same files with their diff, **Run the
 Checks**, **Apply a Diff...** (`--apply`), **Add llama.cpp Patch...** and **Remove Patch**
-(`--patch`, `--remove-patch`) and **Save**, which is refused with the reasons while a check fails. An AI
+(`--patch`, `--remove-patch`), **Take Over a Fork...** (`--fork`) and **Save**, which is refused with the reasons while a check fails. An AI
 app or Ditto may propose a change there through the GUI tools, as a diff in the field "proposal": it is applied in the
 window, marked and listed with an Undo, and only your **Save** writes it. The template variables are the same form per value as in the wizard (with **YAML (advanced)**); **Apply the Variables** makes the files anew.
 

@@ -60,6 +60,7 @@ class TestWhatChangesTheHost:
         assert changes_host(["apt-get", "install", "git"], ROOTS, real) == "apt-get changes the installed packages"
         assert changes_host(["systemctl", "start", "x"], ROOTS, real) == "systemctl changes a service of the host"
         assert changes_host(["sshd"], ROOTS, real) == "sshd is a service of the host"
+        assert changes_host(["sshd", "-V"], ROOTS, real) == changes_host(["dockerd", "--version"], ROOTS, real) == ""
 
 
 class TestTheWrapper:

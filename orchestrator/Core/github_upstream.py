@@ -199,6 +199,8 @@ class ChangedFile:
     status: str
     additions: int
     deletions: int
+    patch: str = ""         # its hunks, as GitHub gives them for a compare ("" for a binary or a very large change)
+    old: str = ""           # its name before, for a renamed file
 
 
 @dataclass(frozen=True)
@@ -507,7 +509,8 @@ class GitHubReader:
             raise UpstreamError(say("github.no_json"))
         raw = [f for f in data.get("files") or [] if isinstance(f, dict)]
         files = tuple(ChangedFile(_cap(f.get("filename"), 300), _text(f.get("status")), int(f.get("additions") or 0),
-                                  int(f.get("deletions") or 0)) for f in raw)
+                                  int(f.get("deletions") or 0), _text(f.get("patch")),
+                                  _cap(f.get("previous_filename"), 300)) for f in raw)
         commits = tuple(Commit(_text(c.get("sha"))[:40], _cap((c.get("commit") or {}).get("message"), FORK_COMMIT_CAP))
                         for c in data.get("commits") or [] if isinstance(c, dict))[-MAX_COMMITS:]
         changes, cut = _changes(raw), len(files) >= COMPARE_FILES
@@ -520,6 +523,21 @@ class GitHubReader:
                     int(data.get("ahead_by") or 0), int(data.get("behind_by") or 0),
                     *self._pin_distance(upstream, base, pin), files, cut, changes[:FORK_DIFF_CAP],
                     len(changes) > FORK_DIFF_CAP, commits, readme[:RULE_CAP], len(readme) > RULE_CAP)
+
+    def file_at(self, repository: str, path: str, ref: str) -> Optional[str]:
+        """The text of a file at a commit, None when it is not there; UpstreamError for one that is no text."""
+        from urllib.parse import quote
+        try:
+            raw = self._call("core", "GET", f"/repos/{repository}/contents/{quote(path)}?ref={quote(ref, safe='')}",
+                             accept="application/vnd.github.raw+json").body
+        except UpstreamError as e:
+            if e.status == 404:
+                return None
+            raise
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            raise UpstreamError(say("github.file.binary", path=path), code="invalid_input") from None
 
     def _readme(self, repository: str, branch: str) -> str:
         from urllib.parse import quote

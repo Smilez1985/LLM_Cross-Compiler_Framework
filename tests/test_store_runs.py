@@ -394,6 +394,26 @@ def test_a_built_model_teaches_only_what_an_ended_build_of_the_records_shows(run
         assert unproved(moved, other), other
 
 
+def test_a_variant_works_only_by_an_ended_build_that_built_it(runs, moved):
+    from orchestrator.Core.archive_variants import FactOffer, built
+    port = {"key": "chip:rk3588/npu_tops", "value_type": "number", "value": "8 tops", "version": "b11429"}
+    offer = built(port, BUILD["target"], "req_1_001")
+    assert "do not show this" in unproved(moved, offer), "no build at all"
+    run = opened(runs)
+    assert unproved(moved, offer), "it still runs"
+    done(run, result={**PASSED, "ports": [port]})
+    assert unproved(moved, offer) == ""
+    done(opened(runs, "req_1_002"), result=PASSED)
+    opened(runs, "req_1_003").end({"status": "failed", "result": {"ports": [port]}})
+    for other in (built(port, "Other", "req_1_001"), built({**port, "version": "b11430"}, BUILD["target"], "req_1_001"),
+                  built({**port, "value": "9 tops"}, BUILD["target"], "req_1_001"),
+                  built(port, BUILD["target"], "req_1_002"), built(port, BUILD["target"], "req_1_003"),
+                  built(port, BUILD["target"], "../x")):
+        assert "do not show this" in unproved(moved, other), other
+    page = FactOffer(port["key"], "number", "8 tops", "reason", "x", "x", "x", "https://example.org/x")
+    assert unproved(moved, page) == "", "a page's fact rests on no build"
+
+
 @pytest.mark.parametrize("end", [{"status": "failed", "result": PASSED}, {"status": "completed"},
                                  {"status": "completed", "result": {**PASSED, "functional_test": "failed"}}])
 def test_a_build_that_did_not_pass_proves_nothing(runs, moved, end):

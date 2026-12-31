@@ -228,6 +228,23 @@ class TestOrchestrator:
         assert state.end_reason == "done" and state.healed is None
 
 
+def test_a_finished_build_s_variants_are_known_at_the_request_s_end(orchestrator, tmp_path, monkeypatch):
+    port = {"key": "chip:rk3588/npu_tops", "value_type": "number", "value": "8 tops", "version": "b11429"}
+    engine = FlakyEngine("")
+    engine.configs.append(SimpleNamespace(build_id="none"))
+    before = engine.get_build_status
+    monkeypatch.setattr(engine, "get_build_status", lambda bid: SimpleNamespace(
+        **vars(before(bid)), result={"quantization": "w4a16", "ports": [port]}))
+    orchestrator.build_engine = engine
+    ended = []
+    orchestrator.add_end_listener(lambda facts: ended.append((facts, orchestrator.ports_of(facts["request_id"]))))
+    state = asyncio.run(run_to_end(orchestrator, make_request(tmp_path, "r5")))
+    assert state.end_reason == "done"
+    (facts, ports), = ended
+    assert ports == [{**port, "build_id": state.build_ids[0], "target": "Rockchip"}] and "ports" not in facts
+    assert orchestrator.ports_of("unknown") == []
+
+
 class FakeArchive:
     def __init__(self):
         self.table, self.recorded = TABLE, []

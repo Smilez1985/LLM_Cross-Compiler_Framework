@@ -93,6 +93,15 @@ MODULE_REPAIR_TASK = (
     "anything is saved, and the build is then run again. Never add a download piped into a shell, sudo, "
     "world-writable permissions or the deletion of user data. When the cause lies outside the module (the host, the "
     "network, a full disk) or is unclear, leave diff empty, say so in root_cause and give a low confidence.")
+PORT_CONFLICT_TASK = (
+    "A fork of a C/C++ project is brought to a newer version of the project. In one place both changed the same lines. "
+    "You get the lines of the newer version, the lines both started from, the fork's lines, and the lines before and "
+    "after the place in the newer version. Write the lines that stand in that place afterwards: the newer version's "
+    "code with the fork's change in it, using only names the newer version has where it renamed or moved something. "
+    "lines holds exactly these lines, complete, with their indentation, and nothing before or after them; it is empty "
+    "when the place holds nothing afterwards. Never a diff, never a conflict mark, never a comment about the merge. "
+    "reason says in one sentence what you kept of each side and what is uncertain; nobody has compiled the result, a "
+    "build does that, and the person reviews it before anything is saved.")
 FORMAT_VALUES_TASK = (
     "The framework's general target template holds the pattern of every build stage for any hardware; what depends on "
     "the board or the SoC is its variables (the fields listed below: a format's converter and its arguments, its "
@@ -145,6 +154,8 @@ MODULE_SYSTEM = (f"You are Ditto, an expert embedded systems engineer for the LL
                  + "\n" + UNTRUSTED_RULE)
 MODULE_REPAIR_SYSTEM = (f"You are the self-healing analyst of the LLM Cross-Compiler Framework. {FRAMEWORK} "
                         + MODULE_REPAIR_TASK + "\n" + CANNOT_RULE + "\n" + UNTRUSTED_RULE)
+PORT_CONFLICT_SYSTEM = ("You are Ditto, an expert C and C++ engineer for the LLM Cross-Compiler Framework. "
+                        f"{FRAMEWORK} " + PORT_CONFLICT_TASK + "\n" + CANNOT_RULE + "\n" + UNTRUSTED_RULE)
 FORMAT_VALUES_SYSTEM = (f"You are Ditto, an expert embedded systems engineer for the LLM Cross-Compiler Framework. "
                         f"{FRAMEWORK} " + FORMAT_VALUES_TASK + " When there is nothing to base a value on at all "
                         "(no accelerator in the probe and no excerpt), fill cannot.\n" + CANNOT_RULE + "\n"
@@ -274,6 +285,18 @@ def module_repair_parts(log_content: str, files: Dict[str, str], context_info: s
     return parts
 
 
+def port_conflict_parts(place: Any, context_info: str) -> List[str]:
+    """The user turns of one place of a port (Core/fork_port.Conflict): each side as its own untrusted block."""
+    parts = [context_info, f"File: {sanitize_untrusted(place.path)}"]
+    for title, text in (("Lines before the place", place.before), ("The newer version's lines", place.ours),
+                        ("The lines both started from", place.base), ("The fork's lines", place.theirs),
+                        ("Lines after the place", place.after)):
+        parts.append(f"{title}:\n" + (wrap_untrusted(text, title.lower(), max_len=PORT_BLOCK_CHARS) if text
+                                      else "(none)"))
+    return parts
+
+
+PORT_BLOCK_CHARS = 16000      # one side of a place, or the lines around it
 FORMAT_EXCERPT_CHARS = 2500   # one documentation excerpt in a format-values task
 FORMAT_EXCERPTS_CHARS = 16000  # all of them
 

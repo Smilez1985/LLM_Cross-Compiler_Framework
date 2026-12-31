@@ -113,7 +113,7 @@ def changes_host(args: Any, roots: Iterable[str], which: Callable[[str], Optiona
         reason = f"{program} changes the installed packages"
     elif program in SERVICE_COMMANDS and any(w in SERVICE_COMMANDS[program] for w in rest):
         reason = f"{program} changes a service of the host"
-    elif program in DAEMONS:
+    elif program in DAEMONS and rest not in (["-V"], ["--version"]):      # its version alone starts nothing
         reason = f"{program} is a service of the host"
     if not reason or is_stub(words[0], roots, which) is not False:
         return ""

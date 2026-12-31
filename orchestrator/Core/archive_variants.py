@@ -21,6 +21,10 @@ here checks what may be stored (the archive checks it again, whoever offers it),
 - one more "applies to" joins; the same words for the same scope are the same fact;
 - a newer state takes the place of the old one, whoever confirmed the variant: a variant that worked can break.
 
+A build of the framework says it too (`built`, step 3e): a hardware module whose board package was built with the
+changes of a variant's fork, brought to llmcf's llama.cpp (Core/fork_port.py), makes the variant `works` with that
+version. Its fact has the build's label for a page and no quote; the sentence is always this module's own.
+
 `settle` is Ditto's own confirmation of the variants: only beside the manufacturer's value (without it nobody can say
 which value deviates), only for a variant no source of the manufacturer states, with the sources the level needs. The
 person confirms, takes back and removes a variant at will.
@@ -37,7 +41,7 @@ from orchestrator.Core import upstream_forks
 from orchestrator.Core.archive_origins import origin_words
 from orchestrator.schemas.archive import (APPLIES_MAX, FACT_TEXT_MAX, FACT_WORDS_MAX, KEY_PATTERN, QUOTE_MAX,
                                           QUOTE_MIN, ArchiveEntry, CompetingClaim, VariantFact, VariantScope,
-                                          comparable_text, normalize_value, valid_evidence)
+                                          comparable_text, is_build, normalize_value, valid_evidence)
 
 ABOUT = ("reason", "applies_to", "state")      # what a fact says about a variant
 STATES = ("works", "broken")                   # what a source can say; "unknown" is the absence of a source
@@ -66,6 +70,16 @@ def words_in_quote(words: str, quote: str) -> bool:
     return bool(needle) and re.search(rf"(?<!\w){re.escape(needle)}(?!\w)", comparable_text(quote)) is not None
 
 
+def built(port: Mapping[str, Any], module: str, build_id: str) -> FactOffer:
+    """What a finished build of the hardware module `module` says about the variant whose changes it was built with
+    (`port`: module_test.built_ports)."""
+    version = str(port.get("version") or "")
+    text = (f"The hardware module {module} was built with these changes, brought to llama.cpp {version}; the build "
+            "says nothing about how they run on the board.")
+    return FactOffer(str(port.get("key") or ""), str(port.get("value_type") or ""), str(port.get("value") or ""),
+                     "state", text, version, "", f"build:{build_id}", state="works")
+
+
 def rule_broken(offer: FactOffer) -> str:
     """Why the fact's words cannot rest on its quote ("" when they can)."""
     if offer.about not in ABOUT:
@@ -81,7 +95,7 @@ def rule_broken(offer: FactOffer) -> str:
             return "the version of a state has a number"
     elif not offer.words:
         return "the words of the quote that say it are missing"
-    if offer.words and not words_in_quote(offer.words, offer.quote):
+    if offer.words and not is_build(offer.address) and not words_in_quote(offer.words, offer.quote):
         return "the words are not in the quote"
     return ""
 
@@ -100,9 +114,12 @@ def check_offer(offer: FactOffer, private: Callable[[str], str], scrub: Callable
         return None, "the sentence is empty or too long"
     if len(words) > FACT_WORDS_MAX:
         return None, "the words are too long"
-    if not QUOTE_MIN <= len(quote) <= QUOTE_MAX:
+    if is_build(offer.address):
+        if quote or (offer.about, offer.state) != ("state", "works") or not words:
+            return None, "a build only says that a variant works with a version"
+    elif not QUOTE_MIN <= len(quote) <= QUOTE_MAX:
         return None, f"the quote must be {QUOTE_MIN} to {QUOTE_MAX} characters"
-    if not (valid_evidence(offer.address) and offer.address.startswith("https://")):
+    elif not (valid_evidence(offer.address) and offer.address.startswith("https://")):
         return None, "the page must be a public https address"
     for part in (text, words, quote):
         if part and scrub(part).strip() != part:
@@ -244,6 +261,6 @@ def lines(claim: CompetingClaim) -> List[str]:
     return out + (upstream_forks.lines(claim.differences) if claim.differences is not None else [])
 
 
-__all__ = ["ABOUT", "FactOffer", "SCOPES", "SCOPE_KEYS", "STATES", "as_written", "check_offer", "described",
+__all__ = ["ABOUT", "FactOffer", "SCOPES", "SCOPE_KEYS", "STATES", "as_written", "built", "check_offer", "described",
            "fact_line", "fits", "index_of", "kept_beside", "lines", "replaced", "rule_broken", "settle", "state_word",
            "words_in_quote"]

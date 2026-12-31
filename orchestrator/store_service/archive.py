@@ -42,7 +42,8 @@ sentence only by its length and sha256):
 
 - `archive.describe` {key, value_type, value, about, text, words, quote, page, scope, state}: what a page says about
   a variant of an entry (DittoArchive.describe: its reason, what it applies to, its state), {result} as for
-  `archive.record`, with the outcome `described`.
+  `archive.record`, with the outcome `described`. A fact with a build's label for its page is dropped the same way
+  unless the service's own record of that build shows it.
 
 The person's own actions (only actor `gui` or `cli`, the person's own channels, utils/actors.py; anything else is the
 error `not_person`, recorded as refused). Each one is written to the record of changes before anything changes (the
@@ -179,7 +180,7 @@ def fact(request: Dict[str, Any]) -> Any:
                      value_type=_text(request, "value_type", limit=MAX_WORD),
                      value=_text(request, "value"), about=_text(request, "about", limit=MAX_WORD),
                      text=_text(request, "text"), words=_text(request, "words", empty=True),
-                     quote=_text(request, "quote"), address=_text(request, "page", limit=MAX_SOURCE),
+                     quote=_text(request, "quote", empty=True), address=_text(request, "page", limit=MAX_SOURCE),
                      scope=_text(request, "scope", limit=MAX_WORD, empty=True),
                      state=_text(request, "state", limit=MAX_WORD, empty=True))
 
@@ -212,7 +213,13 @@ def prepare(archive: Any, op: str, request: Dict[str, Any],
         found = fact(request)
         described = {"key": found.key if valid_key(found.key) else "(not a key)", "about": found.about,
                      "value_type": found.value_type, **_fingerprint(found.text)}
-        return described, lambda: _result(archive.describe(found))
+
+        def describe() -> Dict[str, Any]:
+            reason = unproved(found)
+            if reason:
+                return {"result": {"outcome": "dropped", "reason": reason, "entry": None}, "note": f"dropped: {reason}"}
+            return _result(archive.describe(found))
+        return described, describe
     if op != "archive.record":
         raise BadRequest(f"the archive knows no request {op[:40]!r}")
     offer = candidate(request)

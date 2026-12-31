@@ -26,10 +26,16 @@ propose_healing_fix's `module_diff`, `store_client_proposal`) is a unified diff 
 apply and free of dangerous commands; for a module made from the general template it may be changed values of its
 template variables instead (`module_variables`), which become that diff by the edit step's own path
 (module_edit.variables_diff) and are kept with it; it waits in the record until the person opens the edit step, where only the
-person's Save writes it (Core/module_edit.py records the repair). Nothing here runs a command or saves a module file.
+person's Save writes it (Core/module_edit.py records the repair).
+
+`ports` names the patches of llama.cpp that bring a fork's changes (Core/fork_port.py), each with the variant of Ditto's
+archive it comes from: a passed build of a board package with such a patch marks that variant (`built_ports`).
+Nothing here runs a command or saves a module file.
 """
 
+import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
@@ -101,7 +107,7 @@ def _write(folder: Path, record: Dict[str, Any]) -> None:
 
 def _new(folder: Path) -> Dict[str, Any]:
     return {"format": FORMAT, "target": Path(folder).name, "state": "untested", "target_sha256": None,
-            "tested": None, "rework": None, "proposal": None, "history": []}
+            "tested": None, "rework": None, "proposal": None, "ports": {}, "history": []}
 
 
 def _now(now: Optional[datetime] = None) -> str:
@@ -186,15 +192,18 @@ def record_build(folder: Path, *, build_id: str, passed: bool, request_id: Optio
 
 
 def record_change(folder: Path, *, files: List[str], how: str = "edit", by: str = "person",
-                  summary: str = "") -> Optional[Dict[str, Any]]:
+                  summary: str = "", ports: Optional[Dict[str, Optional[Dict[str, str]]]] = None
+                  ) -> Optional[Dict[str, Any]]:
     """Records a repair or an edit saved through the edit step: the module is untested until a build passes (its
-    files changed, so the digest no longer matches either). Only for a module that has a record already or is
-    repaired; None otherwise."""
+    files changed, so the digest no longer matches either). `ports`: the saved patches that bring a fork's changes,
+    each with the archive's variant it comes from (None: the patch is no such one any more). Only for a module that has
+    a record already, is repaired or took such a patch; None otherwise."""
     folder = Path(folder)
     if not files or not gets_marks(folder):
         return None
     record = read_record(folder)
-    if record is None and how == "edit":
+    taken = {rel: dict(variant) for rel, variant in (ports or {}).items() if variant}
+    if record is None and how == "edit" and not taken:
         return None   # a module never built: nothing to record yet, it is untested anyway
     record = record or _new(folder)
     failed = (record.get("rework") or {}).get("build_id")
@@ -204,8 +213,33 @@ def record_change(folder: Path, *, files: List[str], how: str = "edit", by: str 
                               "after_build": failed, "summary": _first_line(summary, 300) or None})
     record["state"] = "untested"
     record["proposal"] = None
+    before = record.get("ports")
+    kept = before if isinstance(before, dict) else {}
+    record["ports"] = {**{rel: v for rel, v in kept.items() if rel not in (ports or {})}, **taken}
     _write(folder, record)
     return record
+
+
+def built_ports(folder: Path, applied: Any, version: Any) -> List[Dict[str, str]]:
+    """The archive's variants a finished build of the module built its board programs with: `applied` is what its
+    target stage wrote down (name@sha256:... of each patch), `version` the llama.cpp tag. Only a patch the record
+    names as a fork's changes, with the text the stage applied."""
+    from orchestrator.Core.source_patches import FOLDER
+    ports = (read_record(folder) or {}).get("ports")
+    if not isinstance(ports, dict) or not isinstance(applied, str) or not re.fullmatch(r"b\d{1,7}", str(version)):
+        return []
+    found = []
+    for item in applied.split():
+        name, _, digest = item.partition("@sha256:")
+        rel = f"{FOLDER}/{name}"
+        variant = ports.get(rel)
+        path = Path(folder) / rel
+        if not isinstance(variant, dict) or path.is_symlink() or not path.is_file() \
+                or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+            continue
+        found.append({**{k: str(variant.get(k) or "") for k in ("key", "value_type", "value")},
+                      "version": str(version)})
+    return found
 
 
 # --- the state as it is shown ----------------------------------------------------------------------------------------
@@ -514,7 +548,7 @@ def safe_record_build(folder: Optional[Path], **kwargs) -> Optional[Dict[str, An
         return None
 
 
-__all__ = ["FORMAT", "MODULE_STEPS", "RECORD_NAME", "RepairError", "ai_log", "check_diff", "failed_log",
+__all__ = ["FORMAT", "MODULE_STEPS", "RECORD_NAME", "RepairError", "ai_log", "built_ports", "check_diff", "failed_log",
            "gets_marks", "line_of", "module_failure", "propose_repair", "read_record", "record_build",
            "record_change", "repair_files", "repair_view", "retry_command", "retry_settings", "safe_record_build",
            "state_of",
