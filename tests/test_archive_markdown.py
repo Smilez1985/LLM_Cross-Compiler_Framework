@@ -89,7 +89,8 @@ class TestWrite:
                                origins={"https://forum.example.org/t/1": "forum"})
         done = write_markdown([entry(1, "target:rk3588/npu_tops", competing=[claim])], tmp_path, now=NOW)
         text = (done.folder / "target" / "rk3588.md").read_text(encoding="utf-8")
-        assert "Other value, kept apart: 8 TOPS (2 independent source(s)): It has 8 TOPS." in text
+        assert "Variant, kept apart: 8 TOPS (2 independent source(s), unconfirmed): It has 8 TOPS." in text
+        assert "- Why it differs: reason unknown" in text and "- State: unknown" in text
         assert "- forum: <https://forum.example.org/t/1>" in text
 
     def test_an_earlier_export_is_never_written_over(self, tmp_path):

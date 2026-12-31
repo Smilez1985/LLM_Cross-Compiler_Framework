@@ -2090,9 +2090,9 @@ llm-cli ditto archive
 llm-cli ditto archive list [--status confirmed|unconfirmed] [--copies] [--json]
 llm-cli ditto archive search ANFRAGE [--confirmed-only] [--json]
 llm-cli ditto archive show ID [--json]
-llm-cli ditto archive confirm ID
-llm-cli ditto archive unconfirm ID
-llm-cli ditto archive delete ID [--yes]
+llm-cli ditto archive confirm ID [--variant WERT]
+llm-cli ditto archive unconfirm ID [--variant WERT]
+llm-cli ditto archive delete ID [--variant WERT] [--yes]
 llm-cli ditto archive undo SCHLÜSSEL_ODER_ID [--yes]
 llm-cli ditto archive export --to ORDNER [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
@@ -2123,11 +2123,11 @@ herein, bestätigt ihn aber nie allein. Ein neuerer Eintrag mit demselben Schlü
 |---|---|
 | `ditto archive` / `list` | Die Einträge, neueste zuerst, mit der Stufe und den Zahlen. `--status` grenzt nach Status ein, `--copies` listet die aufbewahrten Kopien ersetzter, bestätigter Einträge, `--json` gibt sie als JSON aus. |
 | `search ANFRAGE` | Sucht Bedeutung und Wörter zusammen; eine Kopie kommt nie zurück. `--confirmed-only` lässt Einträge weg, die niemand bestätigt hat. |
-| `show ID` | Ein Eintrag oder eine Kopie ganz, mit den Belegen, jede Quelle mit ihrer Herkunft (`Evidence: vendor: <Adresse>`; Hersteller, Repository, Issue, Pull Request, Forum, andere Seite, Build oder Test), ob der Wert der eigene des Herstellers ist, und die getrennt aufbewahrten anderen Werte des Schlüssels mit ihren Quellen. `ID` ist die ID oder ihre ersten sechs Zeichen oder mehr. |
-| `confirm ID` / `unconfirm ID` | Du bestätigst einen Eintrag, welche Grundlage er auch hat, oder nimmst das zurück (der Eintrag bleibt). |
-| `delete ID` | Löscht einen Eintrag oder eine Kopie nach einer Frage (Vorgabe Nein; `--yes` überspringt sie). Nur ein neuerer Eintrag, der ihn ersetzt, löscht sonst einen Eintrag. |
+| `show ID` | Ein Eintrag oder eine Kopie ganz, mit den Belegen, jede Quelle mit ihrer Herkunft (`Evidence: vendor: <Adresse>`; Hersteller, Repository, Issue, Pull Request, Forum, andere Seite, Build oder Test), ob der Wert der eigene des Herstellers ist, und seine Varianten, die getrennt aufbewahrten anderen Werte des Schlüssels: jede mit ihren Quellen, warum sie abweicht, wofür sie gilt und ob sie noch funktioniert. `ID` ist die ID oder ihre ersten sechs Zeichen oder mehr. |
+| `confirm ID` / `unconfirm ID` | Du bestätigst einen Eintrag, welche Grundlage er auch hat, oder nimmst das zurück (der Eintrag bleibt). Mit `--variant WERT` tust du das stattdessen für die Variante des Eintrags mit diesem Wert. |
+| `delete ID` | Löscht einen Eintrag oder eine Kopie nach einer Frage (Vorgabe Nein; `--yes` überspringt sie). Nur ein neuerer Eintrag, der ihn ersetzt, löscht sonst einen Eintrag. `--variant WERT` entfernt nur diese Variante; der Eintrag bleibt. |
 | `undo SCHLÜSSEL_ODER_ID` | Holt nach einer Frage den Text der neuesten Ersetzung dieses Schlüssels zurück: Dein bestätigter Text wird wieder der Eintrag, und der neuere Text wird die Kopie. |
-| `export --to ORDNER` | Schreibt das Archiv als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian (öffne den Ordner als Vault): ein neuer Ordner `ditto-archive-<UTC-Zeit>` in `ORDNER`, einem vorhandenen Ordner auf diesem Computer, einem USB-Stick oder einer Netzwerkfreigabe. Ein Thema ist der Schlüssel vor seinem letzten Teil (`target:rk3588`), seine Datei `target/rk3588.md` enthält jeden Eintrag mit Satz, Status, Grundlage, Wert, Belegen mit Herkunft und anderen Werten; `index.md` verlinkt jedes Thema. Das Archiv selbst wird nur gelesen, ein früherer Export wird nie überschrieben, und die für `undo` aufbewahrten Kopien werden nicht exportiert. `--json` gibt den Ordner und die Zahlen aus. Exit-Code 2, wenn `ORDNER` kein Ordner ist. |
+| `export --to ORDNER` | Schreibt das Archiv als Markdown, eine Datei je Thema, lesbar in jedem Editor oder in Obsidian (öffne den Ordner als Vault): ein neuer Ordner `ditto-archive-<UTC-Zeit>` in `ORDNER`, einem vorhandenen Ordner auf diesem Computer, einem USB-Stick oder einer Netzwerkfreigabe. Ein Thema ist der Schlüssel vor seinem letzten Teil (`target:rk3588`), seine Datei `target/rk3588.md` enthält jeden Eintrag mit Satz, Status, Grundlage, Wert, Belegen mit Herkunft und Varianten; `index.md` verlinkt jedes Thema. Das Archiv selbst wird nur gelesen, ein früherer Export wird nie überschrieben, und die für `undo` aufbewahrten Kopien werden nicht exportiert. `--json` gibt den Ordner und die Zahlen aus. Exit-Code 2, wenn `ORDNER` kein Ordner ist. |
 | `level [STUFE]` | Zeigt die Stufe oder setzt sie (die Einstellung `ditto_archive_security`; nur du änderst sie, eine KI-App kann es nicht). |
 | `ranking` | Die öffentliche Rangliste der Modelle, die auf diesem Computer liegt und entscheidet, ob ein Experte stärker ist als Dittos Modell: ihre Quelle, das Datum, das sie nennt, wann sie geholt wurde, ihre Lizenz und Quellenangabe und ihre ersten Plätze. `--fetch QUELLE` holt eine jetzt, nur auf deinen Wunsch (nie im Offline-Modus, nie durch eine KI-App): `lmarena` (die Text-Rangliste von LMArena, CC BY 4.0), `epoch` (der Capabilities Index von Epoch AI, CC BY 4.0) oder `artificial_analysis` (der Intelligence Index von Artificial Analysis mit deinem eigenen kostenlosen Key, dem Geheimnis `artificial_analysis_api_key`; seine Bedingungen erlauben keine Kopie über deinen Computer hinaus). Sie bleibt nur auf diesem Computer. |
 | `expert [PROVIDER:MODELL]` | Das stärkere Modell, das zu einer unbestätigten Aussage als Experte gefragt wird (`ask-expert`): gezeigt mit seiner Prüfung, oder gesetzt mit `PROVIDER:MODELL` und `--effort` (Vorgabe medium); `--clear` setzt keinen. Nur du setzt ihn. Abgelehnt: Dittos eigenes Modell, ein Anbieter, den der Katalog nicht kennt, und ein Modell, das die vorhandene Rangliste gleich oder tiefer setzt als Dittos (ein anderes Modell desselben Anbieters geht); ein Modell, das die Rangliste nicht führt, bekommt eine Warnung, und du entscheidest. Es nennt die eigene Websuche des Anbieters, wo das Framework sie einschalten kann (Anthropic, OpenAI; die von OpenRouter ist in der Beta für einen anderen Endpunkt), sonst die des Frameworks, und den Preis des Modells je Million Tokens mit Quelle und Datum (der von OpenRouter wird vor dem Aufruf aus seiner API gelesen; ein Modell ohne bekannten Preis sagt das). |
@@ -2147,7 +2147,9 @@ llm-cli ditto archive level high
 
 In der GUI: **Ditto > Dittos Archiv...** zeigt die Liste mit dem Suchfeld, **Nur bestätigte**, dem Status-Filter und
 **Die Kopien ersetzter Einträge zeigen**; der gewählte Eintrag erscheint darunter ganz; **Bestätigen**,
-**Bestätigung zurücknehmen**, **Löschen ...** und **Ersetzung rückgängig ...** (beide fragen zuerst, Vorgabe Nein), **Als Markdown exportieren ...** und das
+**Bestätigung zurücknehmen**, **Löschen ...** und **Ersetzung rückgängig ...** (beide fragen zuerst, Vorgabe Nein), für die unter
+**Variante des Eintrags** gewählte Variante die Knöpfe **Variante bestätigen**, **Zurücknehmen** und
+**Variante entfernen ...** (fragt zuerst), **Als Markdown exportieren ...** und das
 Feld **Stufe** mit **Stufe setzen** erledigen den Rest; das Feld **Rangliste der Modelle** mit **Holen** holt eine
 Rangliste, und die Zeile darunter zeigt die vorhandene.
 
@@ -3531,8 +3533,9 @@ Board); ein Wert, der auf einem nicht bestätigten Eintrag beruht, wird vor der 
 selbst ausführst: `use` (der Eintrag bleibt unbestätigt), `confirm` (du hast seine Quellen geprüft: der Eintrag wird
 bestätigt, dann verwendet), `expert` (solange ein Experte nutzbar ist: [`ditto archive ask-expert`](#ditto-archive) für
 diesen Eintrag, danach wieder die Rückfrage mit dem Eintrag, wie du ihn angenommen hast) oder `skip` (die Vorgabe: das
-Feld bleibt leer). Mit `--json` oder ohne Person am Befehl
-wartet er weiter und wird aufgeführt. Das Ergebnis ist ein Entwurf, nie
+Feld bleibt leer). Hat der Eintrag eine Variante, die für diese Hardware gilt, kommt die Rückfrage auch bei einem
+bestätigten Eintrag: Sie zeigt jede Variante mit Grund und Stand, und `variant1` (`variant2` ...) nimmt stattdessen
+deren Wert. Mit `--json` oder ohne Person am Befehl wartet der Wert weiter und wird aufgeführt. Das Ergebnis ist ein Entwurf, nie
 ein Modul: `--out DATEI` schreibt seine Formate als YAML für `module create --formats DATEI --ask-values`, `--json`
 gibt ihn ganz an Skripte (in eine Datei gespeichert, nimmt `module create --formats` auch diese Datei: jedes
 vorgeschlagene Format als seine Werte).

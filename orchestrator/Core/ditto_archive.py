@@ -28,6 +28,10 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   nothing is dropped (an old value without a typed value, or one the person confirmed, is also kept as a copy). While
   the entry's value is the manufacturer's and no other value is, the other values do not stop Ditto from confirming it;
   two values of the manufacturer that differ stay side by side and the person decides.
+- Phase 2, part 3, step 3b: a competing claim is a variant with its reason, what it applies to and its state, each from
+  a quote of a page (Core/archive_variants.py; `describe`), and with a confirmation of its own: the person's at will,
+  Ditto's beside the manufacturer's value with enough independent sources. A tool's result or the expert's corrected
+  value that takes an entry's place leaves its variants beside it.
 - Ditto confirms an entry only when enough independent sources (different registrable domains) say the same: 3, 5 or 7
   by the person's level `ditto_archive_security`. A manufacturer's page or a passed test lets an entry in and never
   confirms it alone.
@@ -42,6 +46,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
+from orchestrator.Core import archive_variants
 from orchestrator.Core.archive_markdown import MarkdownExport, write_markdown
 from orchestrator.Core.archive_origins import Origins
 from orchestrator.rag.embeddings import check_vectors
@@ -84,7 +89,8 @@ class Candidate:
     passages: Dict[str, str] = field(default_factory=dict)   # evidence address -> fingerprint of its passage
 
 
-RecordOutcome = Literal["created", "merged", "replaced", "contested", "unchanged", "dropped", "unavailable"]
+RecordOutcome = Literal["created", "merged", "replaced", "contested", "described", "unchanged", "dropped",
+                        "unavailable"]
 
 
 @dataclass(frozen=True)
@@ -117,8 +123,8 @@ def _merge_passages(old: Dict[str, str], new: Dict[str, str], evidence: List[str
 @dataclass
 class RecordResult:
     """How an offer ended: created, merged (more evidence for the same sentence), replaced (a newer sentence for the
-    key), contested (another value of a web page, kept beside the entry), unchanged, dropped (with the reason) or
-    unavailable (the archive cannot be opened now)."""
+    key), contested (another value of a web page, kept beside the entry), described (a fact about one of its variants),
+    unchanged, dropped (with the reason) or unavailable (the archive cannot be opened now)."""
     outcome: RecordOutcome
     reason: str = ""
     entry: Optional[ArchiveEntry] = None
@@ -252,9 +258,17 @@ class DittoArchive:
         own source states its value, worked out with the current table and manifest (step 3a)."""
         key = entry.key
         makers = [m for m in (self.origins.manufacturer(e, key) for e in entry.evidence) if m]
-        claims = [c.model_copy(update={"origins": self.origins.of(c.evidence, key)}) for c in entry.competing]
+        claims = [self._claim_with_origins(c, key) for c in entry.competing]
         return entry.model_copy(update={"origins": self.origins.of(entry.evidence, key),
                                         "manufacturer": makers[0] if makers else "", "competing": claims})
+
+    def _claim_with_origins(self, claim: CompetingClaim, key: str) -> CompetingClaim:
+        """A variant with the origins of its evidence and of the pages its facts rest on."""
+        def fact(item: Any) -> Any:
+            return None if item is None else item.model_copy(update={"origin": self.origins.origin(item.address, key)})
+        return claim.model_copy(update={"origins": self.origins.of(claim.evidence, key), "reason": fact(claim.reason),
+                                        "applies_to": [fact(f) for f in claim.applies_to],
+                                        "state_fact": fact(claim.state_fact)})
 
     @staticmethod
     def _stored_passages(raw: Any, evidence: List[str]) -> Dict[str, str]:
@@ -395,6 +409,40 @@ class DittoArchive:
         except (KnowledgeBaseError, EmbeddingModelNotCached) as e:
             return RecordResult("unavailable", str(e)[:200])
 
+    def describe(self, offer: archive_variants.FactOffer) -> RecordResult:
+        """Puts what a page says about a variant of an entry on that variant (Core/archive_variants.py: its reason, what
+        it applies to, its state), checked as every text of the archive. Dropped, with the reason, when the key has no
+        such variant. Never raises for an archive that cannot be opened."""
+        ready, reason = archive_variants.check_offer(offer, private_reason,
+                                                     lambda text: scrub_for_ai(text, limit=TEXT_MAX * 4))
+        if ready is None:
+            return self._drop(reason)
+        try:
+            return self._run(lambda store: self._describe(store, ready))
+        except (KnowledgeBaseError, EmbeddingModelNotCached) as e:
+            return RecordResult("unavailable", str(e)[:200])
+
+    def _describe(self, store: Any, offer: archive_variants.FactOffer) -> RecordResult:
+        with self._lock:
+            found = store.retrieve([entry_id(offer.key)], with_vectors=False)
+            old = self._entry(found[0]) if found and (found[0].payload or {}).get("key") else None
+            if old is None:
+                return self._drop("the archive has no entry for this key")
+            if old.value_type == offer.value_type and old.value == offer.value:
+                return self._drop("the value is the entry's own, not a variant's")
+            index = archive_variants.index_of(old, offer.value, offer.value_type)
+            if index < 0:
+                return self._drop("the entry has no variant with this value; propose the value first")
+            claim, reason = archive_variants.described(old.competing[index], offer)
+            if reason:
+                return self._drop(reason)
+            entry = self._with_origins(archive_variants.replaced(old, index, claim))
+            if entry == old:
+                return RecordResult("unchanged", entry=old)
+            entry = entry.model_copy(update={"updated": self._clock()})
+            self._put(self._rag(), store, entry)
+            return RecordResult("described", entry=entry)
+
     def _write(self, store: Any, candidate: Checked) -> RecordResult:
         rag = self._rag()
         with self._lock:
@@ -429,7 +477,10 @@ class DittoArchive:
                 entry = ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
                                      evidence=candidate.evidence, created=now,
                                      value_type=candidate.value_type, value=candidate.value or None,
-                                     passages=_merge_passages({}, candidate.passages, candidate.evidence))
+                                     passages=_merge_passages({}, candidate.passages, candidate.evidence),
+                                     competing=archive_variants.kept_beside(
+                                         old.competing if old is not None else [], candidate.value_type,
+                                         candidate.value))
                 outcome = "replaced" if old is not None else "created"
             sources = self.independent(entry.evidence, entry.passages)
             # a tool's result needs two domains for the ground "sources"; a web page's claim enters with one and waits,
@@ -441,8 +492,9 @@ class DittoArchive:
                 entry = entry.model_copy(update={"status": "unconfirmed", "confirmed_by": None})
             elif sources >= self.needed() and not by_person:
                 entry = entry.model_copy(update={"status": "confirmed", "confirmed_by": "ditto"})
+            entry = archive_variants.settle(entry, self.needed(), self.origins.from_manufacturer)
             if (outcome == "unchanged" and old is not None and entry.status == old.status
-                    and entry.confirmed_by == old.confirmed_by):
+                    and entry.confirmed_by == old.confirmed_by and entry.competing == old.competing):
                 return RecordResult("unchanged", entry=old)
             entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": sources}))
             self._put(rag, store, entry)
@@ -478,7 +530,10 @@ class DittoArchive:
                 claims.append(claim)
         kept = old.value_type is not None and old.value is not None and len(claims) < COMPETING_MAX
         if kept:
+            by_person = old.status == "confirmed" and old.confirmed_by == "person"
             claims.append(CompetingClaim(value_type=old.value_type, value=old.value, text=old.text,
+                                         status="confirmed" if by_person else "unconfirmed",
+                                         confirmed_by="person" if by_person else None,
                                          evidence=list(old.evidence), passages=dict(old.passages),
                                          independent_sources=self.independent(old.evidence, old.passages)))
         if not kept or (old.status == "confirmed" and old.confirmed_by == "person"):
@@ -616,10 +671,33 @@ class DittoArchive:
                 raise ArchiveError(say("kb.arch.none", id=entry_id_))
             entry = change(self._entry(found[0]))
             entry = entry.model_copy(update={"updated": self._clock(),
-                                             "independent_sources": self.independent(entry.evidence)})
+                                             "independent_sources": self.independent(entry.evidence,
+                                                                                     entry.passages)})
             self._put(rag, store, entry)
             return entry
         return self._run(write)
+
+    def _change_variant(self, entry_id_: str, value: str, update: Optional[Dict[str, Any]]) -> ArchiveEntry:
+        """The entry's variant with this value changed by `update`, or removed (None)."""
+        def apply(entry: ArchiveEntry) -> ArchiveEntry:
+            index = archive_variants.index_of(entry, str(value or "").strip()) if entry.kind == "entry" else -1
+            if index < 0:
+                raise ArchiveError(say("kb.arch.no_variant", entry=entry.key, value=value))
+            claim = entry.competing[index]
+            return archive_variants.replaced(entry, index, None if update is None else claim.model_copy(update=update))
+        return self._change(entry_id_, apply)
+
+    def confirm_variant(self, entry_id_: str, value: str) -> ArchiveEntry:
+        """The person confirms the entry's variant with this value: it holds for its case, beside the entry's value."""
+        return self._change_variant(entry_id_, value, {"status": "confirmed", "confirmed_by": "person"})
+
+    def unconfirm_variant(self, entry_id_: str, value: str) -> ArchiveEntry:
+        """The person takes the confirmation of a variant back (the variant stays)."""
+        return self._change_variant(entry_id_, value, {"status": "unconfirmed", "confirmed_by": None})
+
+    def delete_variant(self, entry_id_: str, value: str) -> ArchiveEntry:
+        """The person removes a variant with its evidence and facts; the entry stays."""
+        return self._change_variant(entry_id_, value, None)
 
     def confirm(self, entry_id_: str) -> ArchiveEntry:
         """The person confirms an entry (whatever its ground and its sources)."""
@@ -652,9 +730,9 @@ class DittoArchive:
         """The person accepts the expert's verdict on an entry (DESIGN, Ditto as the pilot, step 3c-4a): the person's
         confirmation (`confirmed_by: person`). Without `value` (or with the entry's own value) the expert's public https
         `sources` join the evidence (a merge); with another `value` and its sentence `text` the entry is replaced (an
-        upsert: the new value, the new sentence and the expert's sources, no competing claims left), the old one kept as
-        a copy with Undo when the person had confirmed it. Checked as every entry: a sentence that holds an address, a
-        path or a secret is refused (ArchiveError), and nothing changes."""
+        upsert: the new value, the new sentence and the expert's sources; its variants stay beside it), the old one kept
+        as a copy with Undo when the person had confirmed it. Checked as every entry: a sentence that holds an address,
+        a path or a secret is refused (ArchiveError), and nothing changes."""
         rag = self._rag()
         public = [s for s in dict.fromkeys(sources or []) if isinstance(s, str) and s.startswith("https://")
                   and valid_evidence(s)][:EVIDENCE_MAX]
@@ -682,10 +760,11 @@ class DittoArchive:
                                                   "copied_at": now})
                     self._put(rag, store, copy)
                 entry = old.model_copy(update={"text": sentence[:TEXT_MAX], "value": normal, "evidence": public,
-                                               "passages": {}, "competing": [], "status": "confirmed",
-                                               "confirmed_by": "person"})
+                                               "passages": {}, "status": "confirmed", "confirmed_by": "person",
+                                               "competing": archive_variants.kept_beside(
+                                                   old.competing, old.value_type, normal)})
             entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": self.independent(
-                entry.evidence)}))
+                entry.evidence, entry.passages)}))
             self._put(rag, store, entry)
             return entry
         return self._run(write)

@@ -159,6 +159,42 @@ class KnowledgeHit(BaseModel):
                                 "correction. The content then holds the correction, never the source's own words")
 
 
+class VariantFactOut(BaseModel):
+    """What a page says about a variant."""
+    sentence: Annotated[str, Untrusted(300)]
+    words: Annotated[str, Untrusted(200)] = Field("", description="The board, version or reason as the page writes it")
+    address: Annotated[str, Untrusted(500)]
+    origin: str = ""
+    scope: str = Field("", description="applies_to only: board, chip, kernel, distribution, version or other")
+
+
+class VariantOut(BaseModel):
+    """Another value of the key, kept apart: a deviation with its reason, not a mistake by default."""
+    value_type: str
+    value: Annotated[str, Untrusted(400)]
+    text: Annotated[str, Untrusted(600)]
+    status: Literal["unconfirmed", "confirmed"]
+    confirmed_by: Optional[Literal["person", "ditto"]] = None
+    independent_sources: int = 0
+    evidence: List[Annotated[str, Untrusted(500)]] = Field(default_factory=list)
+    reason: Optional[VariantFactOut] = Field(None, description="Why it differs; none: nobody found the reason yet")
+    applies_to: List[VariantFactOut] = Field(default_factory=list)
+    state: Literal["unknown", "works", "broken"] = "unknown"
+    state_fact: Optional[VariantFactOut] = None
+
+
+def variant_out(claim: Any) -> VariantOut:
+    """A variant of the archive as a tool shows it."""
+    def shown(fact: Any) -> Optional[VariantFactOut]:
+        return None if fact is None else VariantFactOut(sentence=fact.text, words=fact.words, address=fact.address,
+                                                        origin=fact.origin, scope=getattr(fact, "scope", ""))
+    applies = [out for out in (shown(f) for f in claim.applies_to) if out is not None]
+    return VariantOut(value_type=claim.value_type, value=claim.value, text=claim.text, status=claim.status,
+                      confirmed_by=claim.confirmed_by, independent_sources=claim.independent_sources,
+                      evidence=list(claim.evidence), reason=shown(claim.reason), applies_to=applies,
+                      state=claim.state, state_fact=shown(claim.state_fact))
+
+
 class ArchiveHit(BaseModel):
     """One entry of Ditto's archive: a plain sentence with its ground and evidence (public addresses or the label of a
     build or test, never a local path)."""
@@ -179,6 +215,9 @@ class ArchiveHit(BaseModel):
         default_factory=list, description="Other values of the same key from web pages, kept apart; while there is "
                                           "one, Ditto confirms neither and the person decides, unless the entry's "
                                           "value is the manufacturer's own and no other value is")
+    variants: List[VariantOut] = Field(
+        default_factory=list, description="These other values in full: why each differs, what it applies to and "
+                                          "whether it still works. Name one to the person when it fits the case")
     origins: Dict[str, str] = Field(
         default_factory=dict, description="Where each evidence item comes from: vendor (the key's manufacturer), "
                                           "repository, issue, pull_request, forum, other, build or test")
@@ -197,14 +236,24 @@ class ProposeClaimIn(BaseModel):
     address: str = Field(min_length=9, max_length=500,
                          description="The https address of a page already in the knowledge base")
     quote: str = Field(min_length=20, max_length=400,
-                       description="Words copied exactly from that page that contain the value")
+                       description="Words copied exactly from that page that contain the value (or the words)")
+    about: Literal["value", "reason", "applies_to", "state"] = Field(
+        "value", description="What the quote shows. value (the default): the key's value. The others describe a "
+                             "variant the archive already keeps for this key, named by value_type and value: reason = "
+                             "why it differs, applies_to = what it holds for, state = whether it still works")
+    words: str = Field("", max_length=200, description="Not for about=value. The words of the quote it rests on: the "
+                                                       "reason, the name of the board, chip or kernel, or the version")
+    scope: Optional[Literal["board", "chip", "kernel", "distribution", "version", "other"]] = Field(
+        None, description="about=applies_to: what kind of thing the words name")
+    state: Optional[Literal["works", "broken"]] = Field(
+        None, description="about=state: works, or broken since the version in words")
 
 
-ClaimOutcome = Literal["created", "merged", "contested", "unchanged"]
+ClaimOutcome = Literal["created", "merged", "contested", "described", "unchanged"]
 # what the archive did with a claim -> what propose_claim answers (a newer sentence is a created entry); a dropped or
 # unavailable claim stored nothing and is an error instead
 _CLAIM_OUTCOME: Dict[str, ClaimOutcome] = {"created": "created", "replaced": "created", "merged": "merged",
-                                           "contested": "contested", "unchanged": "unchanged"}
+                                           "contested": "contested", "described": "described", "unchanged": "unchanged"}
 
 
 class ProposeClaimOut(ToolOutput):
@@ -215,6 +264,8 @@ class ProposeClaimOut(ToolOutput):
     independent_sources: int = 0
     needed: int = 0
     competing_values: List[Annotated[str, Untrusted(400)]] = Field(default_factory=list)
+    open_questions: List[Annotated[str, Untrusted(700)]] = Field(
+        default_factory=list, description="Search questions for the variants whose reason nobody found yet")
     manufacturer: str = Field("", description="The manufacturer whose own page states the entry's value (\"\" when "
                                               "none does): its value is the entry's, other values are kept apart")
 
@@ -462,26 +513,39 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                            status=h.entry.status, confirmed_by=h.entry.confirmed_by,
                            independent_sources=h.entry.independent_sources, created=h.entry.created,
                            evidence=list(h.entry.evidence), score=h.score, value=h.entry.value,
-                           competing_values=[c.value for c in h.entry.competing], origins=dict(h.entry.origins),
+                           competing_values=[c.value for c in h.entry.competing],
+                           variants=[variant_out(c) for c in h.entry.competing], origins=dict(h.entry.origins),
                            manufacturer=h.entry.manufacturer) for h in hits[:inp.limit]]
 
     def propose_archive_claim(inp: ProposeClaimIn) -> ProposeClaimOut:
         """A claim about a page of the knowledge base, checked by the fixed rules of Core/archive_claims.py and, when
-        they pass, offered to the archive as a web page's claim (never replacing an entry)."""
-        from orchestrator.Core.archive_claims import ClaimOffer, check_claim
+        they pass, offered to the archive as a web page's claim (never replacing an entry), or, with another `about`,
+        as a fact about a variant the archive keeps for the key (Core/archive_variants.py)."""
+        from orchestrator.Core.archive_claims import ClaimOffer, check_claim, check_fact
+        from orchestrator.Core.archive_variants import FactOffer
         from orchestrator.Core.ditto_archive import DittoArchive
+        from orchestrator.Core.research_questions import variant_question
         rag = knowledge_base()
         archive = getattr(framework, "ditto_archive", None) or DittoArchive(lambda: rag, getattr(framework, "config", None))
         try:
-            candidate, why = check_claim(rag, archive.table, ClaimOffer(inp.key, inp.value_type, inp.value,
+            result = None
+            if inp.about == "value":
+                claim, why = check_claim(rag, archive.table, ClaimOffer(inp.key, inp.value_type, inp.value,
                                                                         inp.sentence, inp.address, inp.quote))
+                if claim is not None:
+                    result = archive.record(claim)
+            else:
+                found, why = check_fact(rag, FactOffer(inp.key, inp.value_type, inp.value, inp.about, inp.sentence,
+                                                       inp.words, inp.quote, inp.address, inp.scope or "",
+                                                       inp.state or ""))
+                if found is not None:
+                    result = archive.describe(found)
         except KnowledgeBaseError as e:
             raise unavailable(e) from e
-        if candidate is None:
+        if result is None:
             raise ToolError(f"The claim was not stored: {why}.", code="invalid_value",
                             next="Fix the claim (the exact words of the page, the value as it is written there) or "
                                  "take the page in with Deep Ingest first; never guess a quote.")
-        result = archive.record(candidate)
         if result.outcome == "unavailable":
             raise ToolError(f"The archive is unavailable: {result.reason}", code="failed",
                             next="Tell the person; run_mojo_oracle shows what is wrong with the knowledge base.")
@@ -494,6 +558,7 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                                entry_id=entry.id, status=entry.status, confirmed_by=entry.confirmed_by,
                                independent_sources=entry.independent_sources, needed=archive.needed(),
                                competing_values=[c.value for c in entry.competing],
+                               open_questions=[q for q in (variant_question(entry, c) for c in entry.competing) if q],
                                manufacturer=entry.manufacturer)
 
     def corrections():
@@ -593,6 +658,11 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                                     action="delete" if record.get("action") == "delete" else "correct")
 
     def claim_notes(out: ProposeClaimOut) -> List[str]:
+        asked = ["Nobody found out yet why a variant differs: search with the open questions and propose what a page "
+                 "says with about reason, applies_to or state."] if out.open_questions else []
+        return value_notes(out) + asked
+
+    def value_notes(out: ProposeClaimOut) -> List[str]:
         if out.competing_values and out.manufacturer and out.status == "confirmed":
             return [f"The value is {out.manufacturer}'s own; other values ({', '.join(out.competing_values)}) are kept "
                     "apart as deviations: name them to the person when they may fit the case."]
@@ -729,13 +799,20 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                  "plain sentence, the page's https address and a quote copied exactly from the page that contains the "
                  "value. Fixed rules check it against the stored page (the quote is on it, the value is in the quote, "
                  "a public web page); the framework sets the ground, and Ditto confirms only when enough independent "
-                 "domains say the same and no page says otherwise. A refused claim is not stored and says why.",
+                 "domains say the same and no page says otherwise. Another value of a key is kept as a variant; with "
+                 "about reason, applies_to or state the same tool records why it differs, what it holds for and "
+                 "whether it still works, each from a quote. A refused claim is not stored and says why.",
                  ToolTier.LOCAL_WRITE, ProposeClaimIn, ProposeClaimOut, propose_archive_claim,
                  default_decision=Decision.DENY,   # optional: off until the person enables it, then no question
                  fields={"key": FieldMeta(kind="value"), "value_type": FieldMeta(kind="choice",
                                                                                  choices=("text", "number", "version")),
                          "value": FieldMeta(kind="value"), "sentence": FieldMeta(kind="value"),
-                         "address": FieldMeta(kind="value"), "quote": FieldMeta(kind="value")},
+                         "address": FieldMeta(kind="value"), "quote": FieldMeta(kind="value"),
+                         "about": FieldMeta(kind="choice", choices=("value", "reason", "applies_to", "state")),
+                         "words": FieldMeta(kind="value"),
+                         "scope": FieldMeta(kind="choice", choices=("board", "chip", "kernel", "distribution",
+                                                                    "version", "other")),
+                         "state": FieldMeta(kind="choice", choices=("works", "broken"))},
                  examples=({"key": "chip:rk3588/npu_tops", "value_type": "number", "value": "6 TOPS",
                             "sentence": "The NPU of the RK3588 has up to 6 TOPS of INT8 compute.",
                             "address": "https://www.example.org/rk3588",

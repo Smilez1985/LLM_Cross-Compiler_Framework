@@ -9,11 +9,11 @@ settings, the level `ditto_archive_security` among them, and its failures are th
 ArchiveError, "knowledge" KnowledgeBaseError, "model_missing" EmbeddingModelNotCached. As DittoArchive.record does,
 record never raises for an archive that cannot be reached or opened: its outcome is "unavailable".
 
-The person's own actions (confirm, unconfirm, delete, undo, accept_expert) carry the channel this process is for the
-person (`actor`: "gui" or "cli", given when the client is made); the service carries them out only for the person (else
-PermissionError, as the answer "not_person") and writes each to the person's record of changes first (else
-RuntimeError, as the answer "no_audit"; nothing changed). DittoArchive.restore has no counterpart here: only the undo
-of an archive correction uses it, which the service does itself.
+The person's own actions (confirm, unconfirm, delete, undo, accept_expert and those on a variant) carry the channel
+this process is for the person (`actor`: "gui" or "cli", given when the client is made); the service carries them out
+only for the person (else PermissionError, as the answer "not_person") and writes each to the person's record of
+changes first (else RuntimeError, as the answer "no_audit"; nothing changed). DittoArchive.restore has no counterpart
+here: only the undo of an archive correction uses it, which the service does itself.
 
 Each entry the service answers is read back with ArchiveEntry's own checks; an answer the framework cannot read is a
 KnowledgeBaseError, never a half-read entry. Once the person's data moved into the service, the framework's archive
@@ -184,13 +184,13 @@ class ServiceArchive:
         fields["evidence"] = list(dict.fromkeys(str(e) for e in fields.get("evidence") or []))[:MAX_EVIDENCE]
         return fields
 
-    def _send(self, fields: Dict[str, Any]) -> Any:
+    def _send(self, fields: Dict[str, Any], op: str = "archive.record") -> Any:
         """One offer's request and its RecordResult; StoreNotAnswering passes through (the service did not answer for
         the 30 seconds a request waits), every other failure is the outcome "unavailable" or "dropped" as in record."""
         from orchestrator.Core.ditto_archive import RecordResult
         from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
         try:
-            reply = self._request("archive.record", timeout=WRITE_SECONDS, **fields)
+            reply = self._request(op, timeout=WRITE_SECONDS, **fields)
         except StoreNotAnswering:
             raise
         except client.StoreRefused as e:
@@ -202,7 +202,8 @@ class ServiceArchive:
         raw_result = reply.get("result")
         result: Dict[str, Any] = raw_result if isinstance(raw_result, dict) else {}
         outcome = str(result.get("outcome") or "")
-        if outcome not in ("created", "merged", "replaced", "contested", "unchanged", "dropped", "unavailable"):
+        if outcome not in ("created", "merged", "replaced", "contested", "described", "unchanged", "dropped",
+                           "unavailable"):
             return RecordResult("unavailable", "the store service answered no outcome the framework knows")
         raw = result.get("entry")
         try:
@@ -217,6 +218,17 @@ class ServiceArchive:
         from orchestrator.Core.ditto_archive import RecordResult
         try:
             return self._send(self._fields(candidate))
+        except StoreNotAnswering as e:
+            return RecordResult("unavailable", str(e)[:200])
+
+    def describe(self, offer: Any) -> Any:
+        """Puts what a page says about a variant of an entry on it (DittoArchive.describe, checked in the service). As
+        record, it never raises for an archive that cannot be reached or opened."""
+        from orchestrator.Core.ditto_archive import RecordResult
+        try:
+            fields = dataclasses.asdict(offer)
+            fields["page"] = fields.pop("address")   # `address` is the service's own address in a request
+            return self._send(fields, "archive.describe")
         except StoreNotAnswering as e:
             return RecordResult("unavailable", str(e)[:200])
 
@@ -285,6 +297,21 @@ class ServiceArchive:
     def delete(self, entry_id_: str) -> bool:
         """The person deletes an entry or a copy; True when it was there."""
         return bool(self._act("archive.delete", id=str(entry_id_)).get("deleted"))
+
+    def _variant(self, entry_id_: str, value: str, action: str) -> Any:
+        return _entry(self._act("archive.variant", id=str(entry_id_), value=str(value), action=action).get("entry"))
+
+    def confirm_variant(self, entry_id_: str, value: str) -> Any:
+        """The person confirms the entry's variant with this value."""
+        return self._variant(entry_id_, value, "confirm")
+
+    def unconfirm_variant(self, entry_id_: str, value: str) -> Any:
+        """The person takes the confirmation of a variant back (the variant stays)."""
+        return self._variant(entry_id_, value, "unconfirm")
+
+    def delete_variant(self, entry_id_: str, value: str) -> Any:
+        """The person removes a variant with its evidence and facts; the entry stays."""
+        return self._variant(entry_id_, value, "delete")
 
     def undo(self, key: str) -> Any:
         """Undoes the newest replacement of `key`; ArchiveError when there is nothing to undo."""

@@ -30,8 +30,11 @@ CLI_PATHS: Dict[str, str] = {
     "ditto archive search --confirmed-only": "chk_archive_confirmed_only",
     "ditto archive show": "lbl_archive_detail",              # the selected entry in full, with its evidence
     "ditto archive confirm": "btn_archive_confirm",
+    "ditto archive confirm --variant": "btn_archive_variant_confirm",       # with the box of the entry's variants
     "ditto archive unconfirm": "btn_archive_unconfirm",
+    "ditto archive unconfirm --variant": "btn_archive_variant_unconfirm",
     "ditto archive delete": "btn_archive_delete",
+    "ditto archive delete --variant": "btn_archive_variant_delete",
     "ditto archive undo": "btn_archive_undo",
     "ditto archive export": "btn_archive_export",            # Export as Markdown...
     "ditto archive export --to": "btn_archive_export",       # the folder dialog it opens
@@ -55,6 +58,7 @@ WINDOW_OBJECTS: Dict[str, str] = {
     "btn_archive_refresh": ARCHIVE_ACTION,
     "cb_archive_ranking_source": ARCHIVE_ACTION,
     "edt_archive_expert": ARCHIVE_ACTION,
+    "cb_archive_variant": ARCHIVE_ACTION,
 }
 MACHINE_ONLY: Dict[str, str] = {
     "ditto archive list --json": "machine output for scripts; the table shows the same entries",

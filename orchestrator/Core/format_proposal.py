@@ -16,6 +16,8 @@ The model's answer (FormatValuesAnswer) is checked here, by the framework, befor
   (or stand in its sentence); a value that rests on an entry that is not confirmed is not put into the draft: it waits
   as a PendingValue until the person decides it (FormatProposal.decide: use it, confirm the entry and use it, or leave
   the field empty; the wizard and `module propose-values` ask, every other path leaves it waiting);
+- a value whose entry has a variant that applies to this hardware (Core/archive_variants.fits) waits the same way, also
+  when the entry is confirmed: the question names these variants, and the person takes the entry's value or one of them;
 - a value with a dangerous command in it is refused;
 - every value goes through the schema and the module's checks (Core/template_values.field_problems), and a failing
   one is shown with its reason at its field, never changed silently;
@@ -37,9 +39,10 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 import yaml
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from orchestrator.Core import archive_variants
 from orchestrator.Core.ditto_manager import CannotAnswer
 from orchestrator.Core.template_values import (field_by_path, field_problems, format_fields, get_value,
-                                               missing_required, set_value)
+                                               missing_required, parse_text, set_value)
 from orchestrator.utils.said import Number, joined, say
 
 PROBE_KEY_RE = re.compile(r"^\s*([A-Z][A-Z0-9_]{1,47})\s*[=:]\s*(\S.*)?$", re.M)
@@ -50,8 +53,8 @@ TEMPLATE_SOURCED = ("id", "label", "output_extension", "board_paths.install_dir"
 # The hardware's own values: they come from the probe or the template, never from the archive (the archive holds what
 # the person does not know and the probe does not give).
 HARDWARE_PATHS = ("sdk.runtime_key", "sdk.driver_key")
-# The person's answers to a value that rests on an unconfirmed entry of the archive.
-DECISIONS = ("use", "confirm", "skip")
+# The person's answers to a value that waits (it rests on an unconfirmed entry, or a variant fits this hardware).
+DECISIONS = ("use", "confirm", "variant", "skip")
 CLAIMS_LIMIT = 6
 
 
@@ -139,8 +142,8 @@ def _indented(line: str) -> str:
 
 @dataclass
 class PendingValue:
-    """A proposed value that rests on an entry of Ditto's archive that is not confirmed: it is not in the draft until
-    the person decides it (FormatProposal.decide)."""
+    """A proposed value that rests on an entry of Ditto's archive that is not confirmed, or that has variants which
+    apply to this hardware (`variants`): it is not in the draft until the person decides it (FormatProposal.decide)."""
     format_id: str
     path: str
     value: Any
@@ -148,6 +151,7 @@ class PendingValue:
     confidence: float
     entry: Any          # schemas/archive.ArchiveEntry
     needed: int         # the independent domains the archive's security level needs to confirm it
+    variants: List[Any] = field(default_factory=list)   # schemas/archive.CompetingClaim, the fitting ones
 
     @property
     def shown_value(self) -> str:
@@ -155,6 +159,9 @@ class PendingValue:
 
     def line(self) -> str:
         entry = self.entry
+        if entry.status == "confirmed":
+            return say("module.propose.pending_confirmed", format=self.format_id, path=self.path,
+                       value=self.shown_value, entry=entry.key)
         return say("module.propose.pending", format=self.format_id, path=self.path, value=self.shown_value,
                    entry=entry.key, sources=entry.independent_sources, needed=self.needed)
 
@@ -164,8 +171,11 @@ class PendingValue:
                 "confidence": self.confidence, "entry": {"id": entry.id, "key": entry.key, "text": entry.text,
                                                          "evidence": list(entry.evidence),
                                                          "independent_sources": entry.independent_sources,
-                                                         "needed": self.needed,
-                                                         "competing": len(entry.competing)}}
+                                                         "needed": self.needed, "status": entry.status,
+                                                         "competing": len(entry.competing)},
+                "variants": [{"value": archive_variants.as_written(c), "text": c.text, "status": c.status,
+                              "evidence": list(c.evidence), "about": archive_variants.lines(c)}
+                             for c in self.variants]}
 
 
 @dataclass
@@ -224,36 +234,48 @@ class FormatProposal:
         if entry is None or getattr(entry, "key", None) != pending.entry.key:
             raise ValueError(say("module.propose.other_entry"))
         pending.entry = entry
+        fitting = {(c.value_type, c.value) for c in pending.variants}
+        pending.variants = [c for c in entry.competing if (c.value_type, c.value) in fitting]
         if value not in (None, ""):
             pending.value = value
 
-    def decide(self, pending: PendingValue, decision: str, archive: Any = None) -> None:
-        """The person's answer to a value that rests on an unconfirmed entry of the archive: `use` puts it into the
+    def decide(self, pending: PendingValue, decision: str, archive: Any = None, variant: Any = None) -> None:
+        """The person's answer to a value that waits: `use` puts it into the
         draft (the entry stays unconfirmed, its note says so), `confirm` confirms the entry first (`archive`:
         DittoArchive.confirm, the person's confirmation; its ArchiveError is raised and nothing changes) and then puts
-        it in, `skip` leaves the field empty with why. Only the person's own channels call it."""
+        it in, `variant` puts the value of `variant` (one of pending.variants) in instead, marked as such,
+        `skip` leaves the field empty with why. Only the person's own channels call it."""
         if decision not in DECISIONS:
             raise ValueError(f"a decision is one of {', '.join(DECISIONS)}, not {decision!r}")
         draft = next((d for d in self.drafts if pending in d.pending), None)
         if draft is None:
             raise ValueError(say("module.propose.not_waiting"))
         key = pending.entry.key
+        value = pending.value
+        if decision == "variant":
+            if not any(variant is c for c in pending.variants):
+                raise ValueError(say("module.propose.other_variant"))
+            value = _variant_value(variant, pending.path)
         if decision == "confirm":
             if archive is None:
                 raise ValueError(say("module.propose.needs_archive"))
             archive.confirm(pending.entry.id)
         draft.pending.remove(pending)
         if decision == "skip":
-            draft.reasons[pending.path] = say("module.propose.skipped", entry=key)
+            draft.reasons[pending.path] = say("module.propose.skipped_confirmed" if pending.entry.status == "confirmed"
+                                              else "module.propose.skipped", entry=key)
         else:
             before = get_value(draft.values, pending.path)
-            set_value(draft.values, pending.path, pending.value)
-            if before is not None and before != pending.value and pending.path not in draft.changed:
+            set_value(draft.values, pending.path, value)
+            if before is not None and before != value and pending.path not in draft.changed:
                 draft.changed.append(pending.path)   # a repair: the module's value changes
             confirmed = decision == "confirm" or getattr(pending.entry, "status", "") == "confirmed"
             label = say("module.propose.archive_confirmed" if confirmed else "module.propose.archive_used", entry=key)
-            draft.notes[pending.path] = ValueNote(pending.path, pending.value, pending.reason, label,
-                                                  pending.confidence)
+            reason = pending.reason
+            if decision == "variant":
+                label = say("module.propose.archive_variant", entry=key)
+                reason = variant.reason.text if variant.reason is not None else variant.text
+            draft.notes[pending.path] = ValueNote(pending.path, value, reason, label, pending.confidence)
             draft.reasons.pop(pending.path, None)
         draft.settle()
 
@@ -283,7 +305,10 @@ class FormatProposal:
                                why=sanitize_said(why or say("module.propose.not_found"), 300)))
             for path, reasons in draft.problems.items():
                 out += [say("module.propose.check", path=path or "format", why=sanitize_said(r, 300)) for r in reasons]
-            out += [_indented(p.line()) for p in draft.pending]
+            for p in draft.pending:
+                out.append(_indented(p.line()))
+                out += [_indented(say("module.propose.variant", text=sanitize_said(c.text, 300),
+                                      value=sanitize_said(archive_variants.as_written(c), 200))) for c in p.variants]
         if self.dropped:
             out.append(say("module.propose.refused",
                            values=joined([sanitize_said(d, 200) for d in self.dropped], by="semicolon")))
@@ -333,6 +358,24 @@ def claim_holds(entry: Any, value: Any) -> bool:
     return bool(words) and all(comparable_text(w) and comparable_text(w) in text for w in words)
 
 
+def _variant_value(claim: Any, path: str) -> Any:
+    """A variant's value as the template's field at `path` takes it (a list, yes or no, or text as it was written);
+    ValueError when the field cannot hold it."""
+    found = field_by_path(path)
+    text = archive_variants.as_written(claim)
+    return text if found is None else parse_text(found[2] or found[0], text)
+
+
+def _usable_variant(claim: Any, path: str) -> bool:
+    """Whether a variant can be offered for the field: it has the field's kind and holds no dangerous command."""
+    from orchestrator.Core.ditto_manager import dangerous_command
+    try:
+        value = _variant_value(claim, path)
+    except ValueError:
+        return False
+    return value is not None and not dangerous_command(archive_variants.as_written(claim))
+
+
 def _resolve_source(source: str, sources: Sequence[str], keys: Dict[str, str], path: str,
                     claims: Sequence[Any] = ()) -> Tuple[str, str]:
     """(the source as the person reads it, why it does not count; "" when it counts)."""
@@ -363,10 +406,11 @@ def _resolve_source(source: str, sources: Sequence[str], keys: Dict[str, str], p
 
 def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: str,
                    current: Optional[List[Dict[str, Any]]] = None, claims: Sequence[Any] = (),
-                   needed: int = 0) -> FormatProposal:
+                   needed: int = 0, board: str = "") -> FormatProposal:
     """The framework's checks of the model's answer (see the module text): the drafts the person reviews. `current`:
     the module's values (a repair: a draft starts from them and records what changed); `claims`: the archive's
-    entries given as A1, A2 ..., `needed`: the independent domains its level needs to confirm one."""
+    entries given as A1, A2 ..., `needed`: the independent domains its level needs to confirm one, `board`: the board
+    the person named, whose variants fit as the probe's do."""
     from orchestrator.Core.ditto_manager import dangerous_command
     keys = probe_keys(probe)
     fields = format_fields()
@@ -414,9 +458,11 @@ def build_proposal(answer: FormatValuesAnswer, sources: Sequence[str], probe: st
                 if not claim_holds(claim, value):
                     gaps[path] = say("module.propose.not_claimed", entry=claim.key)
                     continue
-                if claim.status != "confirmed":   # the person decides it first (FormatProposal.decide)
+                fitting = [c for c in claim.competing
+                           if archive_variants.fits(c, keys, board) and _usable_variant(c, path)]
+                if claim.status != "confirmed" or fitting:   # the person decides it first (FormatProposal.decide)
                     draft.pending.append(PendingValue(fid, path, value, item.reason, float(item.confidence), claim,
-                                                      needed))
+                                                      needed, fitting))
                     continue
             before = get_value(draft.values, path)
             set_value(draft.values, path, value)
@@ -475,7 +521,8 @@ def propose(ditto: Any, probe_file: Optional[Any] = None, board: str = "", *, pr
     parts.append("Repair the values: propose only the values that change." if current else
                  "Propose the values of the format(s) this hardware's accelerator needs.")
     answer = ditto._structured("json", FORMAT_VALUES_SYSTEM, "\n\n".join(parts), FormatValuesAnswer)
-    return build_proposal(answer, [source for source, _content in excerpts], probe, current, claims, needed)
+    return build_proposal(answer, [source for source, _content in excerpts], probe, current, claims, needed,
+                          board)
 
 
 def archive_of(ditto: Any) -> Optional[Any]:

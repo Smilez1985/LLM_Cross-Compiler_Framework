@@ -1507,10 +1507,12 @@ def module_propose_values(ctx: FrameworkContext, probe_file: str, provider: Opti
 
 def _decide_pending_values(ctx: FrameworkContext, proposal) -> None:
     """`module propose-values` in a terminal: the question per value that rests on an unconfirmed entry of Ditto's
-    archive, as the module wizard asks it (gui/claim_question.py): use it, confirm the entry once its sources are
-    checked and use it, ask the expert (`expert`, while one is usable; the question comes back after its verdict), or
-    leave the field empty ("skip", the default). Without a terminal the values keep waiting."""
+    archive or whose entry has a variant for this hardware (`variant1` ... takes it), as the module wizard asks it
+    (gui/claim_question.py): use it, confirm the entry once its sources are checked and use it, ask the
+    expert (`expert`, while one is usable; the question comes back after its verdict), or leave the field empty
+    ("skip", the default). Without a terminal the values keep waiting."""
     from orchestrator.Core import archive_expert
+    from orchestrator.Core.archive_variants import as_written, lines as variant_lines
     from orchestrator.tools.confirmation import visible
     from orchestrator.store_service.switch_over import person_archive
     archive = person_archive(ctx.framework_manager, "cli")   # the person confirms here: their channel
@@ -1530,16 +1532,25 @@ def _decide_pending_values(ctx: FrameworkContext, proposal) -> None:
             click.echo(visible(f"  entry {entry.key}: {entry.text}"))
             for address in entry.evidence or ["(no source)"]:
                 click.echo(visible(f"  - {address}"))
-            decision = click.prompt("Use it, confirm it (you checked its sources) and use it"
-                                    + (", ask the expert" if expert else "") + ", or skip it",
-                                    type=click.Choice(choices), default="skip")
+            variants = {f"variant{number}": claim for number, claim in enumerate(pending.variants, 1)}
+            for name, claim in variants.items():
+                click.echo(visible(f"  {name} applies to this hardware: {as_written(claim)}: {claim.text}"))
+                for line in variant_lines(claim):
+                    click.echo(visible(f"    {line}"))
+            offered = [c for c in choices if entry.status != "confirmed" or c not in ("confirm", "expert")]
+            decision = click.prompt(
+                "Use it" + (", confirm it (you checked its sources) and use it" if "confirm" in offered else "")
+                + (", ask the expert" if "expert" in offered else "")
+                + (", take a variant" if variants else "") + ", or skip it",
+                type=click.Choice(offered[:-1] + list(variants) + offered[-1:]), default="skip")
             if decision == "expert":
                 accepted = _ask_expert_in_terminal(ctx, entry, None, None)
                 if accepted is not None:
                     proposal.accept_expert(pending, *accepted)
                 continue   # the question again, with the entry as accepted
             try:
-                proposal.decide(pending, decision, archive)
+                variant = variants.get(decision)
+                proposal.decide(pending, "variant" if variant is not None else decision, archive, variant)
             except Exception as e:  # noqa: BLE001 - the archive could not confirm it: said, asked again
                 console.print(f"[red]The entry could not be confirmed: {escape(_printable(e))}[/red]")
                 continue
@@ -6256,20 +6267,31 @@ def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
     lines += [f"Evidence: {entry.origins.get(item, 'other').replace('_', ' ')}: {item}" for item in entry.evidence]
     if entry.manufacturer:
         lines.append(f"The value is the manufacturer's own: {entry.manufacturer}")
+    from orchestrator.Core.archive_variants import lines as variant_lines
     for claim in entry.competing:
-        lines.append(f"Other value, kept apart: {claim.value} ({claim.independent_sources} independent source(s))")
+        status = claim.status + (f" by {claim.confirmed_by}" if claim.confirmed_by else "")
+        lines.append(f"Variant, kept apart: {claim.value} ({claim.independent_sources} independent source(s), "
+                     f"{status})")
+        lines += [f"  {line}" for line in variant_lines(claim)]
         lines += [f"  {claim.origins.get(item, 'other').replace('_', ' ')}: {item}" for item in claim.evidence]
     for line in lines:
         console.print(escape(_printable(line)))
 
 
-def _archive_change(ctx: FrameworkContext, entry_id: str, action: str, done: str) -> None:
+VARIANT_HELP = "The variant of the entry with this value (as its details show it) instead of the entry itself"
+
+
+def _archive_change(ctx: FrameworkContext, entry_id: str, action: str, done: str,
+                    variant: Optional[str] = None) -> None:
     archive = _archive(ctx)
 
     def work():
-        return getattr(archive, action)(archive.resolve_id(entry_id))
+        found = archive.resolve_id(entry_id)
+        return getattr(archive, action)(found) if variant is None else getattr(archive, f"{action}_variant")(found,
+                                                                                                              variant)
     entry = _archive_run(work)
-    console.print(f"[green]{escape(done)}: {escape(_printable(entry.key))}[/green]")
+    what = entry.key if variant is None else f"{entry.key}: {variant}"
+    console.print(f"[green]{escape(done)}: {escape(_printable(what))}[/green]")
 
 
 @ditto_archive.command('ranking')
@@ -6336,10 +6358,11 @@ def ditto_archive_expert(ctx: FrameworkContext, model: Optional[str], effort: Op
 
 @ditto_archive.command('confirm')
 @click.argument('entry_id')
+@click.option('--variant', default=None, help=VARIANT_HELP)
 @pass_context
-def ditto_archive_confirm(ctx: FrameworkContext, entry_id: str):
-    """Confirm an entry, whatever its ground and its sources (only you confirm at will)"""
-    _archive_change(ctx, entry_id, "confirm", "Confirmed")
+def ditto_archive_confirm(ctx: FrameworkContext, entry_id: str, variant: Optional[str]):
+    """Confirm an entry, whatever its ground and its sources (only you confirm at will), or one of its variants"""
+    _archive_change(ctx, entry_id, "confirm", "Confirmed", variant)
 
 
 @ditto_archive.command('ask-expert')
@@ -6396,28 +6419,39 @@ def _print_balances(fm: Any, balances: List[Any], refresh: bool, as_json: bool) 
 
 @ditto_archive.command('unconfirm')
 @click.argument('entry_id')
+@click.option('--variant', default=None, help=VARIANT_HELP)
 @pass_context
-def ditto_archive_unconfirm(ctx: FrameworkContext, entry_id: str):
-    """Take a confirmation back: the entry stays, unconfirmed"""
-    _archive_change(ctx, entry_id, "unconfirm", "Confirmation taken back")
+def ditto_archive_unconfirm(ctx: FrameworkContext, entry_id: str, variant: Optional[str]):
+    """Take the confirmation of an entry or of one of its variants back: it stays, unconfirmed"""
+    _archive_change(ctx, entry_id, "unconfirm", "Confirmation taken back", variant)
 
 
 @ditto_archive.command('delete')
 @click.argument('entry_id')
+@click.option('--variant', default=None, help=VARIANT_HELP)
 @click.option('--yes', is_flag=True, help='Delete without asking')
 @pass_context
-def ditto_archive_delete(ctx: FrameworkContext, entry_id: str, yes: bool):
-    """Delete an entry or a copy (nothing else deletes an entry but a newer one replacing it)"""
+def ditto_archive_delete(ctx: FrameworkContext, entry_id: str, variant: Optional[str], yes: bool):
+    """Delete an entry or a copy (nothing else deletes an entry but a newer one replacing it), or one variant of an
+    entry"""
     archive = _archive(ctx)
     found = _archive_run(lambda: archive.get(archive.resolve_id(entry_id)))
     if found is None:
         console.print("[red]There is no such entry.[/red]")
         sys.exit(1)
-    console.print(escape(_printable(f"{found.key}: {found.text}")))
+    text = found.text
+    if variant is not None:
+        from orchestrator.Core.archive_variants import index_of
+        index = index_of(found, variant)
+        if index < 0:
+            console.print("[red]The entry has no such variant.[/red]")
+            sys.exit(1)
+        text = f"variant {found.competing[index].value}: {found.competing[index].text}"
+    console.print(escape(_printable(f"{found.key}: {text}")))
     if not yes and not click.confirm("Delete it?", default=False):
         console.print("Nothing was changed.")
         return
-    _archive_run(lambda: archive.delete(found.id))
+    _archive_run(lambda: archive.delete(found.id) if variant is None else archive.delete_variant(found.id, variant))
     console.print("[green]Deleted.[/green]")
 
 

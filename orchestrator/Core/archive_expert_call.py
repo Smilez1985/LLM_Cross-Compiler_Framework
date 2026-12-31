@@ -35,6 +35,7 @@ from typing import Any, Callable, Iterable, List, Literal, Optional, Set, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from orchestrator.Core.archive_variants import lines as variant_lines
 from orchestrator.utils.actors import require_person
 from orchestrator.utils.localization import current_language
 from orchestrator.utils.said import in_language, joined, say
@@ -176,7 +177,8 @@ def claim_text(entry: Any, needed: int) -> str:
              f"Independent domains that say it: {entry.independent_sources} of the {needed} the archive needs",
              "Sources:"] + [f"- {e}" for e in entry.evidence if str(e).startswith("https://")]
     for claim in getattr(entry, "competing", []) or []:
-        lines.append(f"Competing value found elsewhere: {claim.value} ({claim.text})")
+        lines.append(f"Variant, another value found elsewhere: {claim.value} ({claim.text})")
+        lines += [f"  {line}" for line in variant_lines(claim)]
     return "\n".join(lines)
 
 

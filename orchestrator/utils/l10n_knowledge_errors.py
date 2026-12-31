@@ -199,6 +199,7 @@ TEXTS = {
         "kb.arch.copy_undo": "A copy has no confirmation to take back.",
         "kb.arch.type": "The corrected value is no {type} value.",
         "kb.arch.invalid": "The entry to restore is not a valid archive entry; nothing changed.",
+        "kb.arch.no_variant": "The entry {entry} has no variant with the value {value}.",
         "kb.arch.no_undo": "There is nothing to undo for {entry}.",
         "kb.arch.source": "A corrected value needs at least one public https source; nothing changed.",
         "kb.del.whole_list":
@@ -562,6 +563,7 @@ TEXTS = {
         "kb.arch.invalid": (
             "Der Eintrag, der wiederhergestellt werden soll, ist kein gültiger Archiv-Eintrag; nichts wurde "
             "geändert."),
+        "kb.arch.no_variant": "Der Eintrag {entry} hat keine Variante mit dem Wert {value}.",
         "kb.arch.no_undo": "Für {entry} gibt es nichts rückgängig zu machen.",
         "kb.arch.source":
             "Ein korrigierter Wert braucht mindestens eine öffentliche https-Quelle; nichts wurde geändert.",

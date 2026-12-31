@@ -213,17 +213,25 @@ TEXTS = {
         "module.propose.pending": (
             "{format}.{path} = {value}  [archive {entry}, unconfirmed: {sources} of {needed} independent domains]: "
             "waits for your decision"),
+        "module.propose.pending_confirmed": (
+            "{format}.{path} = {value}  [archive {entry}, confirmed, with a variant for this hardware]: waits for your "
+            "decision"),
+        "module.propose.variant": "  variant for this hardware: {value} ({text})",
+        "module.propose.other_variant": "this variant does not belong to the value that waits",
         "module.propose.not_waiting": "this value does not wait for a decision in this proposal",
         "module.propose.other_entry": "the accepted entry is not the one this value rests on",
         "module.propose.needs_archive": "confirming needs Ditto's archive",
+        "module.propose.archive_variant": "archive {entry}, a variant for this hardware, taken on your decision",
+        "module.propose.skipped_confirmed": "you did not use the archive entry {entry}",
         "module.propose.skipped": "you did not use the unconfirmed archive entry {entry}",
         "module.propose.format": "Format {id}:",
         "module.propose.gaps": (
             "The draft has gaps: fill them before the module is made (the wizard's form, or the command line's "
             "questions per value)."),
         "module.propose.pending_note": (
-            "A value that rests on an unconfirmed entry of Ditto's archive is used only when you decide it: the "
-            "module wizard asks, and module propose-values asks when you run it yourself."),
+            "A value that rests on an unconfirmed entry of Ditto's archive, or that has a variant for this hardware "
+            "there, is used only when you decide it: the module wizard asks, and module propose-values asks when you "
+            "run it yourself."),
         "module.propose.uncited":
             "no source given for it (a value is read from the probe or the documentation, never guessed)",
         "module.propose.cites_excerpt": "it cites S{number}, which was not given",
@@ -687,16 +695,24 @@ TEXTS = {
         "module.propose.pending": (
             "{format}.{path} = {value}  [Archiv {entry}, unbestätigt: {sources} von {needed} unabhängigen Domains]: "
             "wartet auf deine Entscheidung"),
+        "module.propose.pending_confirmed": (
+            "{format}.{path} = {value}  [Archiv {entry}, bestätigt, mit einer Variante für diese Hardware]: wartet auf "
+            "deine Entscheidung"),
+        "module.propose.variant": "  Variante für diese Hardware: {value} ({text})",
+        "module.propose.other_variant": "diese Variante gehört nicht zu dem Wert, der wartet",
         "module.propose.not_waiting": "dieser Wert wartet in diesem Vorschlag nicht auf eine Entscheidung",
         "module.propose.other_entry": "der angenommene Eintrag ist nicht der, auf dem dieser Wert beruht",
         "module.propose.needs_archive": "zum Bestätigen wird Dittos Archiv gebraucht",
+        "module.propose.archive_variant": "Archiv {entry}, eine Variante für diese Hardware, auf deine Entscheidung",
+        "module.propose.skipped_confirmed": "du hast den Archiv-Eintrag {entry} nicht verwendet",
         "module.propose.skipped": "du hast den unbestätigten Archiv-Eintrag {entry} nicht verwendet",
         "module.propose.format": "Format {id}:",
         "module.propose.gaps": (
             "Der Entwurf hat Lücken: Fülle sie, bevor das Modul erstellt wird (im Formular des Assistenten oder mit "
             "den Fragen der Kommandozeile je Wert)."),
         "module.propose.pending_note": (
-            "Ein Wert, der auf einem unbestätigten Eintrag in Dittos Archiv beruht, wird nur verwendet, wenn du es "
+            "Ein Wert, der auf einem unbestätigten Eintrag in Dittos Archiv beruht oder dort eine Variante für diese "
+            "Hardware hat, wird nur verwendet, wenn du es "
             "entscheidest: Der Modul-Assistent fragt danach, und module propose-values fragt, wenn du es selbst "
             "startest."),
         "module.propose.uncited":

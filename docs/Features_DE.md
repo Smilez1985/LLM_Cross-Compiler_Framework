@@ -1596,17 +1596,26 @@ Das Archiv liegt in einer eigenen Collection im Speicher der Wissensbasis, brauc
 Texten neu. Ein Tool-Aufruf lädt dieses Modell nie herunter, ein Eintrag wartet also auf einen Aufruf, nachdem das Modell
 auf diesem Computer liegt.
 
-Dieselbe Aussage in anderen Worten ist eine Aussage: Ein Eintrag kann einen typisierten Wert tragen (Text, Zahl, Version
-oder Flag), so normalisiert, dass „6.0 TOPS“ und „6 tops“ oder „v1.09.5“ und „1.9.5“ gleich sind, und eine zweite Quelle
-desselben Werts kommt zum Eintrag hinzu, statt ihn zu ersetzen. Ditto (oder eine KI-App) kann mit dem optionalen Werkzeug
-`propose_archive_claim`, das verborgen ist, bis du es freischaltest, eine Aussage über eine Webseite vorschlagen, die schon
-in der Wissensbasis liegt: Feste Regeln prüfen sie gegen die gespeicherte Seite (das Zitat steht darauf, der Wert steht im
-Zitat, eine öffentliche Webseite), und das Framework, nie das Modell, setzt ihre Grundlage. Eine Seite kommt unbestätigt
-hinein und wartet auf weitere; zwei Seiten verschiedener Domains mit demselben Abschnitt zählen einmal (ein Spiegel).
-Geben Seiten für denselben Schlüssel einen anderen Wert, wird er als Gegenaussage gehalten, ersetzt den Eintrag nie, und
-Ditto bestätigt keine der beiden, auch über der Zahl der Stufe. Bevor Ditto eine unbestätigte Aussage ins Formular des
-Modul-Assistenten einträgt, fragt es dich, auf Wunsch mit dem Experten (oben); die Hardware-Probe gibt die Fragen, nach
-denen Ditto sucht (`research_questions` von `get_hardware_probe`).
+Dieselbe Aussage in anderen Worten ist eine Aussage: Ein Eintrag kann einen typisierten Wert tragen (Text, Zahl,
+Version oder Flag), so normalisiert, dass „6.0 TOPS“ und „6 tops“ oder „v1.09.5“ und „1.9.5“ gleich sind, und eine
+zweite Quelle desselben Werts kommt zum Eintrag hinzu, statt ihn zu ersetzen. Ditto (oder eine KI-App) kann mit dem
+optionalen Werkzeug `propose_archive_claim`, das verborgen ist, bis du es freischaltest, eine Aussage über eine
+Webseite vorschlagen, die schon in der Wissensbasis liegt: Feste Regeln prüfen sie gegen die gespeicherte Seite (das
+Zitat steht darauf, der Wert steht im Zitat, eine öffentliche Webseite), und das Framework, nie das Modell, setzt ihre
+Grundlage. Eine Seite kommt unbestätigt hinein und wartet auf weitere; zwei Seiten verschiedener Domains mit demselben
+Abschnitt zählen einmal (ein Spiegel). Geben Seiten für denselben Schlüssel einen anderen Wert, bleibt er als Variante
+neben dem Eintrag ([Entscheidung](DESIGN_DE.md#decision-round-138)). Der Wert des Herstellers ist der des Eintrags;
+solange keine Quelle des Herstellers dabei ist, bestätigt Ditto keinen der beiden Werte, auch über der Zahl der Stufe.
+Eine Variante ist nicht von vornherein ein Fehler: Ditto sucht den Grund, warum sie abweicht, wofür sie gilt (ein
+Board, ein Chip, ein Kernel, eine Distribution, eine Version) und ob sie noch funktioniert, und hält jedes davon nur
+mit einem Zitat aus einer gespeicherten Seite fest. Bis dahin steht dort „Grund unbekannt“, und die Fragen der
+Hardware-Probe fragen danach. Eine Variante wird für sich bestätigt, von dir oder von Ditto mit genug unabhängigen
+Quellen, und du kannst sie entfernen; sie bleibt, wenn ein Build oder der Experte dem Eintrag einen neuen Wert gibt.
+Bevor Ditto eine unbestätigte Aussage ins Formular des Modul-Assistenten einträgt, fragt es dich, auf Wunsch mit dem
+Experten (oben). Es fragt auch, wenn eine Variante für deine Hardware gilt, selbst wenn der Wert des Eintrags bestätigt
+ist: Die Frage nennt die Variante mit ihrem Grund und hat einen Knopf, der sie stattdessen nimmt, im Formular markiert
+und rückgängig zu machen. Die Hardware-Probe gibt die Fragen, nach denen Ditto sucht (`research_questions` von
+`get_hardware_probe`).
 
 Was gespeichert ist, änderst du nur im Gespräch mit Ditto ([Entscheidung](DESIGN_DE.md#decision-round-147)): Du liest
 es (das Vault, oder bei Qdrant Edge den Markdown-Export des Archivs), und wenn eine Aussage falsch ist, etwa dass der
@@ -1896,7 +1905,7 @@ Im Chat (GUI) und mit `llm-cli ditto ask` kann Ditto dieselben Tools wie MCP-Cli
 | `web_search` | extern, optional | Dittos Websuche für eine KI: Adressen, Titel und kurze Texte von Fremden mit ihrer Herkunft (Hersteller, Repository, Forum, sonstige), nie eine Seite; verborgen, bis du es aktivierst, und du beantwortest jede Suche mit den genauen Wörtern, die diesen Rechner verlassen (nach dem Datenschutzfilter), und wohin sie gehen; eine Frage mit einem Pfad dieses Rechners oder einem Geheimnis wird abgelehnt, bevor sie gezeigt wird; keine Dauerfreigabe deckt sie ab; höchstens 60 am Tag |
 | `search_upstream` | extern, optional | Die Issues und Pull Requests der GitHub-Repositories des Manifests: `search` (offen, geschlossen oder beides; ein Repository oder die drei, die das Manifest zuerst nennt), `issue` (sein Text und die ersten Kommentare), `pull` (geänderte Dateien und Diff, begrenzt) und `rules` (CONTRIBUTING, AGENTS, die Pull-Request-Vorlage); jeder Text von Fremden; die Frage durch den Datenschutzfilter; verborgen, bis du es aktivierst, dann vor jedem Aufruf gefragt oder von dir dauerhaft erlaubt; höchstens 200 am Tag |
 | `upstream_pull_request` | extern, optional | Ein Fix, den Ditto hier gemacht hat, upstream vorgeschlagen, ein Schritt pro Aufruf: `fork` (der Fork der Person), `push` (ein Unified Diff gegen einen genannten Upstream-Commit, als ein Commit auf einem neuen Branch des Forks) und `open` (der Pull Request); ein Projekt, das KI-Pull-Requests ablehnt, wird abgelehnt, bevor etwas hinausgeht; `Assisted-by:` und die KI-Offenlegung werden ergänzt; ein offener Pull Request pro Repository; verborgen, bis du es aktivierst, dann bei jedem Aufruf im eigenen Fenster des Frameworks gefragt, nie dauerhaft erlaubt, nie delegiert; höchstens 10 Schritte am Tag |
-| `propose_archive_claim` | lokal schreibend, optional | Schlägt eine Aussage für Dittos Archiv über eine Webseite vor, die schon in der Wissensbasis liegt: Schlüssel, typisierter Wert, Satz, die Adresse der Seite und ein Zitat; feste Regeln prüfen sie gegen die gespeicherte Seite, das Framework setzt die Grundlage, eine Aussage, die eine Regel nicht besteht, wird nicht gespeichert und sagt warum; verborgen, bis du es freischaltest, dann keine Frage je Aussage |
+| `propose_archive_claim` | lokal schreibend, optional | Schlägt eine Aussage für Dittos Archiv über eine Webseite vor, die schon in der Wissensbasis liegt: Schlüssel, typisierter Wert, Satz, die Adresse der Seite und ein Zitat; mit `about` `reason`, `applies_to` oder `state` hält es fest, warum eine Variante abweicht, wofür sie gilt und ob sie noch funktioniert; feste Regeln prüfen sie gegen die gespeicherte Seite, das Framework setzt die Grundlage, eine Aussage, die eine Regel nicht besteht, wird nicht gespeichert und sagt warum; verborgen, bis du es freischaltest, dann keine Frage je Aussage |
 | `propose_knowledge_correction` | lokal schreibend, optional | Schlägt vor, eine falsche Aussage zu korrigieren, die du genannt hast: einen Auszug einer Wissensquelle (die falschen Worte genau kopiert, die korrigierten Worte, die Begründung) oder einen Eintrag in Dittos Archiv (gelöscht, oder korrigiert mit seinem Wert, einem Satz und öffentlichen https-Quellen); du siehst im eigenen Fenster des Frameworks genau, was sich ändert, und entscheidest jeden Aufruf (nie eine Dauerfreigabe, eine Delegation oder das eigene Formular einer App); der Auszug behält die eigenen Worte seiner Quelle und wird als deine Korrektur gezeigt, und du kannst sie rückgängig machen; verborgen, bis du es freischaltest |
 | `read_framework_log` | lesen, optional | Die neuesten Einträge des Logs des Frameworks (`llmcf logs show`): Stufe, die letzten Minuten, der Teil des Frameworks und wie viele; jeder mit Zeit, Stufe, Teil, Programm, Meldung und Typ und letzten Verlaufszeilen eines Fehlers; Pfade nur als Ordner-Bezeichnungen oder Dateinamen, Geheimnisse geschwärzt; verborgen, bis du es freischaltest (die bekannten Fehler darin erreichen `run_mojo_oracle` auch ohne es) |
 | `remove_pack` | extern, optional | Bitten, ein installiertes Community-Paket zu deinstallieren: Du siehst seinen Ordner, seine Import-Notizen und die Auszüge, die nur es hält, im eigenen Fenster des Frameworks und entscheidest; es geht in den Papierkorb; verborgen, bis du es freigibst, immer mit Frage |

@@ -546,9 +546,24 @@ def register_target_tools(registry: ToolRegistry, framework: Any, *, service: An
         from orchestrator.Core.research_questions import research_questions
         return HardwareProbeOut(probe=summary_of(info, found.target if found else None),
                                 values=dict(profile.values), access=access,
-                                research_questions=research_questions(profile.values),
+                                research_questions=research_questions(profile.values, archive_entries()),
                                 matched_target=MatchOut(target=found.target, board=found.board, reason=found.reason)
                                 if found else None)
+
+    def archive_entries() -> List[Any]:
+        """The entries of Ditto's archive for the open questions of its variants; none while it cannot be read at once
+        (the knowledge base is off, the store service does not answer): the probe is shown without them."""
+        from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
+        from orchestrator.utils.logging import get_logger
+        archive = getattr(framework, "ditto_archive", None)
+        answering = getattr(getattr(archive, "knowledge", None), "answering", None)
+        if archive is None or (callable(answering) and not answering()):
+            return []
+        try:
+            return list(archive.entries())
+        except (KnowledgeBaseError, EmbeddingModelNotCached, OSError, RuntimeError) as e:
+            get_logger("tools").info(f"The archive's open questions were left out: {type(e).__name__}.")
+            return []
 
     def running_probes(ctx: ToolContext) -> int:
         return sum(1 for j in jobs.list(ctx.owner) if j.kind == "probe" and not j.finished)

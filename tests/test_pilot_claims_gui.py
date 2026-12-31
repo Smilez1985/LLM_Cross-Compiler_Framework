@@ -18,14 +18,14 @@ from test_gui_build import MODULE, wizard  # noqa: E402,F401
 from test_pilot_claims import entry  # noqa: E402
 
 
-def pending_proposal(claim=None):
+def pending_proposal(claim=None, board=""):
     data = answer_data()
     values = [v for v in data["formats"][0]["values"] if v["path"] != "quantizations"]
     values.append({"path": "quantizations", "value": ["int8", "int16"], "reason": "the archive says so",
                    "source": "A1", "confidence": 0.6})
     data["formats"][0]["values"] = values
     return build_proposal(FormatValuesAnswer.model_validate(data), [DOC], PROBE, claims=[claim or entry()],
-                          needed=5)
+                          needed=5, board=board)
 
 
 def answers(monkeypatch, *decisions):
@@ -120,3 +120,50 @@ def test_the_terminal_asks_the_same(monkeypatch, tmp_path):
     assert out.exit_code == 0, out.output
     assert "An unconfirmed claim of Ditto's archive" in out.output and "1 of 5 independent domains" in out.output
     assert confirmed == [entry().id] and "confirmed by you" in out.output
+
+
+def fitting_proposal(status="confirmed"):
+    from test_pilot_variants import QUOTE, PAGE, scope, variant
+    from orchestrator.schemas.archive import VariantFact
+    claim = entry(status=status, value_type="text", value_="int8 int16")
+    why = VariantFact(text="The compiler of that board drops int8.", words="only w8a16 works", quote=QUOTE,
+                      address=PAGE)
+    fitting = variant(scope("board", "Example"), reason=why)
+    return pending_proposal(claim.model_copy(update={"value": None, "value_type": None, "competing": [fitting]}),
+                            board="Example")
+
+
+def test_the_dialog_names_the_fitting_variant_and_takes_it_with_one_click(qapp):
+    from orchestrator.gui.claim_question import ClaimQuestionDialog
+    (pending,) = fitting_proposal().pending()
+    dialog = ClaimQuestionDialog(pending, lang="en")
+    try:
+        text = dialog.lbl_claim.text()
+        assert "A variant applies to this hardware: W8A16" in text and "drops int8" in text
+        assert "Applies to the board Example" in text and "confirmed entry of Ditto's archive" in text
+        assert "independent domains" not in text and not dialog.btn_confirm.isEnabled()
+        (button,) = dialog.btn_variants
+        assert dialog.btn_skip.isDefault() and button.text() == "Take the variant W8A16"
+        button.click()
+        assert dialog.decision == "variant" and dialog.variant is pending.variants[0]
+    finally:
+        dialog.close()
+    german = ClaimQuestionDialog(pending, lang="de")
+    try:
+        assert "Für diese Hardware gilt eine Variante: W8A16" in german.lbl_claim.text()
+        assert german.windowTitle() == "Dittos Archiv kennt eine Variante für diese Hardware"
+    finally:
+        german.close()
+
+
+def test_the_taken_variant_fills_the_form_marked_and_can_be_undone(wizard, monkeypatch):  # noqa: F811
+    proposal = fitting_proposal()
+    (pending,) = proposal.pending()
+    answers(monkeypatch, SimpleNamespace(decision="variant", variant=pending.variants[0], accepted_entry=None,
+                                         verdict_lines=[]))
+    before = wizard.formats_form.formats()
+    wizard.on_formats_proposed(proposal)
+    row = tab_of(wizard.formats_form).rows["quantizations"]
+    assert row.value() == ["W8A16"] and "a variant for this hardware" in row.note.text()
+    wizard.gui_form.undo_all()
+    assert wizard.formats_form.formats() == before

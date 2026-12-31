@@ -9,10 +9,16 @@ name, an address, a MAC, a serial number, a user name) can never be part of a qu
 a strict pattern (letters, digits, space and . _ - +, at most VALUE_MAX characters). Ditto may add questions of its
 own; each question still goes through the web search as it is (the person is asked with the words that leave this
 computer, the privacy filter).
+
+A variant of Ditto's archive whose reason is unknown is an open question too (`variant_questions`; decision round 138):
+why a source uses another value for a key. These questions follow the probe's, within the same limit; the ones about the
+probed hardware come first.
 """
 
 import re
-from typing import Callable, List, Mapping, Tuple
+from types import MappingProxyType
+from typing import Any, Callable, Iterable, List, Mapping, Tuple
+from urllib.parse import urlsplit
 
 ALLOWED_KEYS = ("SOC_VENDOR", "SOC_MODEL", "BOARD_MODEL", "NPU_VENDOR", "NPU_MODEL", "OS_ID", "OS_VERSION_ID",
                 "GPU0_VENDOR", "GPU0_NAME", "ARCH")
@@ -50,9 +56,39 @@ TEMPLATES: Tuple[Tuple[Tuple[str, ...], Callable[[dict], str]], ...] = (
 )
 
 
-def research_questions(values: Mapping[str, object]) -> List[str]:
-    """The search questions of a probe's values, in the order of TEMPLATES, without repeats, at most QUESTIONS_MAX;
-    [] when the probe names nothing a template can use."""
+def _plain(word: object) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(word or "").lower())
+
+
+def variant_question(entry: Any, claim: Any) -> str:
+    """The question why `claim`, a variant of the archive's `entry`, differs, "" when its reason is known: the first
+    page that uses it, its value (left out when it is no plain word) and what the key names."""
+    if claim.reason is not None:
+        return ""
+    subject, _, prop = str(entry.key).partition(":")[2].partition("/")
+    topic = re.sub(r"[_/]+", " ", f"{subject} {prop}").strip()
+    source = next((urlsplit(e).hostname or "" for e in claim.evidence if str(e).startswith("https://")), "")
+    value = claim.value if _VALUE.fullmatch(claim.value) else "another value"
+    return f"why does {source.removeprefix('www.') or 'a build'} use {value} for {topic}"
+
+
+def variant_questions(entries: Iterable[Any], values: Mapping[str, object] = MappingProxyType({})) -> List[str]:
+    """One question per variant without a reason; the ones whose key names something of the probe's `values` first."""
+    known = {_plain(v) for v in clean(values).values()}
+    near: List[str] = []
+    others: List[str] = []
+    for entry in entries:
+        subject = _plain(str(entry.key).partition(":")[2].partition("/")[0])
+        for claim in entry.competing:
+            question = variant_question(entry, claim)
+            if question:
+                (near if subject and any(subject in k for k in known) else others).append(question)
+    return near + others
+
+
+def research_questions(values: Mapping[str, object], entries: Iterable[Any] = ()) -> List[str]:
+    """The search questions of a probe's values, in the order of TEMPLATES, then those of the archive's `entries` whose
+    variants have no reason yet, without repeats, at most QUESTIONS_MAX; [] when neither names anything."""
     usable = clean(values)
     questions: List[str] = []
     for needs, template in TEMPLATES:
@@ -60,7 +96,11 @@ def research_questions(values: Mapping[str, object]) -> List[str]:
             question = " ".join(template(usable).split())
             if question.lower() not in (q.lower() for q in questions):
                 questions.append(question)
+    for question in variant_questions(entries, values):
+        if question.lower() not in (q.lower() for q in questions):
+            questions.append(question)
     return questions[:QUESTIONS_MAX]
 
 
-__all__ = ["ALLOWED_KEYS", "QUESTIONS_MAX", "TEMPLATES", "VALUE_MAX", "clean", "research_questions"]
+__all__ = ["ALLOWED_KEYS", "QUESTIONS_MAX", "TEMPLATES", "VALUE_MAX", "clean", "research_questions",
+           "variant_question", "variant_questions"]

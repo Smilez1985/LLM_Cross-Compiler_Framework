@@ -149,9 +149,49 @@ def as_value_type(value: Any) -> Optional[ValueType]:
     return None
 
 
+# A fact about a variant (phase 2, part 3, step 3b; the rules are in Core/archive_variants.py)
+QUOTE_MIN = 20                     # characters of a quote
+QUOTE_MAX = 400
+FACT_TEXT_MAX = 300
+FACT_WORDS_MAX = 200
+APPLIES_MAX = 5                    # facts about what one variant applies to
+
+
+class VariantFact(BaseModel):
+    """What a page says about a variant: a plain sentence, the words of the quote it rests on, the quote and the page's
+    address, whose origin the framework works out."""
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(min_length=1, max_length=FACT_TEXT_MAX)
+    words: str = Field(default="", max_length=FACT_WORDS_MAX)
+    quote: str = Field(min_length=QUOTE_MIN, max_length=QUOTE_MAX)
+    address: str = Field(max_length=EVIDENCE_LENGTH)
+    origin: str = ""
+
+    @field_validator("address")
+    @classmethod
+    def _address_is_public(cls, value: str) -> str:
+        if not _ADDRESS.match(value):
+            raise ValueError("a fact's page must be a public https address")
+        return value
+
+    @field_validator("origin")
+    @classmethod
+    def _origin_is_known(cls, value: str) -> str:
+        if value and value not in SOURCE_ORIGINS:
+            raise ValueError(f"an origin is one of {', '.join(SOURCE_ORIGINS)}")
+        return value
+
+
+class VariantScope(VariantFact):
+    """What a variant holds for: the kind of thing, and its name in `words`."""
+    scope: Literal["board", "chip", "kernel", "distribution", "version", "other"]
+
+
 class CompetingClaim(BaseModel):
-    """Another value for the key of an entry, offered from a web page (phase 2, part 2): kept beside the entry with its
-    own evidence, never merged into it and never replacing it. While a key has one, Ditto confirms neither."""
+    """Another value for the key of an entry (phase 2, part 2): kept beside the entry with its own evidence, never
+    merged into it. It is a variant (part 3): a deviation with its reason, what it applies to and whether it still
+    works, each from a page and unknown until Ditto found it, and with a confirmation of its own."""
     model_config = ConfigDict(extra="forbid")
 
     value_type: ValueType
@@ -161,6 +201,12 @@ class CompetingClaim(BaseModel):
     passages: Dict[str, str] = Field(default_factory=dict)
     independent_sources: int = 0
     origins: Dict[str, str] = Field(default_factory=dict)   # evidence address -> origin (phase 2, part 3)
+    reason: Optional[VariantFact] = None                    # why it differs; None: unknown (step 3b)
+    applies_to: List[VariantScope] = Field(default_factory=list, max_length=APPLIES_MAX)
+    state: Literal["unknown", "works", "broken"] = "unknown"
+    state_fact: Optional[VariantFact] = None                # what says so, with the version in its words
+    status: Literal["unconfirmed", "confirmed"] = "unconfirmed"
+    confirmed_by: Optional[Literal["person", "ditto"]] = None
 
     @field_validator("origins")
     @classmethod
@@ -217,8 +263,9 @@ class ArchiveEntry(BaseModel):
         return value
 
 
-__all__ = ["ARCHIVE_ALIAS", "ArchiveEntry", "COMPETING_MAX", "CONFIRMERS", "CompetingClaim", "DEFAULT_LEVEL",
-           "EVIDENCE_MAX", "GROUNDS", "Ground", "KEY_PATTERN", "KINDS", "LEVELS", "LEVEL_SOURCES", "SETTING",
-           "SOURCE_ORIGINS", "STATUSES", "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES", "ValueType", "as_ground",
-           "as_value_type", "comparable_text", "confirm_needed", "normalize_level", "normalize_value", "valid_evidence",
-           "valid_key"]
+__all__ = ["APPLIES_MAX", "ARCHIVE_ALIAS", "ArchiveEntry", "COMPETING_MAX", "CONFIRMERS", "CompetingClaim",
+           "DEFAULT_LEVEL", "EVIDENCE_MAX", "FACT_TEXT_MAX", "FACT_WORDS_MAX", "GROUNDS", "Ground", "KEY_PATTERN",
+           "KINDS", "LEVELS", "LEVEL_SOURCES", "QUOTE_MAX", "QUOTE_MIN", "SETTING", "SOURCE_ORIGINS", "STATUSES",
+           "TEXT_MAX", "VALUE_MAX", "VALUE_TYPES", "ValueType", "VariantFact", "VariantScope", "as_ground",
+           "as_value_type", "comparable_text", "confirm_needed", "normalize_level", "normalize_value",
+           "valid_evidence", "valid_key"]

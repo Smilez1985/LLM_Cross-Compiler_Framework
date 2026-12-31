@@ -5,6 +5,10 @@ templates: Ditto as the pilot in the module wizard, step 3a). The framework, not
 wizard asks once per pending value of Ditto's proposal of the format values (Core/format_proposal.PendingValue) before
 it fills the form, so no value of an unconfirmed claim reaches the form without the person.
 
+A value whose entry has a variant for this hardware is asked too, also when the entry is confirmed (step 3b of the
+archive's phase 2): each such variant is named with its reason, what it applies to and its state, and has a button of
+its own that takes it instead ("variant", the chosen one in `variant`).
+
 The dialog shows the field, the value, the entry's sentence, its sources and how many independent domains say it of
 how many the archive's security level needs; the answers are FormatProposal.decide's: "use" (the entry stays
 unconfirmed), "confirm" (the person checked it: DittoArchive.confirm, then used) and "skip" (the field stays empty;
@@ -18,7 +22,9 @@ from typing import Any, List, Optional, Tuple
 
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QPushButton, QVBoxLayout
 
-from orchestrator.gui.plain import button_text, plain_label
+from orchestrator.Core.archive_variants import as_written
+from orchestrator.gui.archive_variant_text import about_lines
+from orchestrator.gui.plain import button_text, one_line, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 
 
@@ -27,16 +33,24 @@ def question_text(pending: Any, lang: str, verdict: Optional[List[str]] = None) 
     entry = pending.entry
     evidence = "\n".join(f"- {address}" for address in entry.evidence) or ui_text("pilot.claim.no_evidence", lang)
     competing = ui_text("pilot.claim.competing", lang, count=len(entry.competing)) if entry.competing else ""
-    text = ui_text("pilot.claim.text", lang, field=pending.path, format=pending.format_id, value=pending.shown_value,
-                   have=entry.independent_sources, needed=pending.needed, competing=competing, entry=entry.key,
-                   text=entry.text, evidence=evidence)
+    if entry.status == "confirmed":
+        text = ui_text("pilot.claim.text_confirmed", lang, field=pending.path, format=pending.format_id,
+                       value=pending.shown_value, entry=entry.key, text=entry.text, evidence=evidence)
+    else:
+        text = ui_text("pilot.claim.text", lang, field=pending.path, format=pending.format_id,
+                       value=pending.shown_value, have=entry.independent_sources, needed=pending.needed,
+                       competing=competing, entry=entry.key, text=entry.text, evidence=evidence)
+    for claim in pending.variants:
+        text += "\n\n" + "\n".join([ui_text("pilot.claim.variant", lang, value=one_line(as_written(claim)),
+                                             text=one_line(claim.text)), *about_lines(claim, lang)])
     if verdict:
         text = ui_text("pilot.claim.after_expert", lang, verdict="\n".join(verdict)) + text
     return text
 
 
 class ClaimQuestionDialog(QDialog):
-    """One pending value: the person's answer is in `decision` ("use", "confirm" or "skip") once it is closed."""
+    """One pending value: the person's answer is in `decision` ("use", "confirm", "variant" with the chosen
+    `variant`, or "skip") once it is closed."""
 
     def __init__(self, pending: Any, parent: Any = None, lang: Optional[str] = None, *, can_confirm: bool = True,
                  framework: Any = None, verdict: Optional[List[str]] = None):
@@ -47,8 +61,11 @@ class ClaimQuestionDialog(QDialog):
         self.framework = framework
         self.accepted_entry: Optional[Tuple[Any, Optional[str]]] = None   # not `accepted` (QDialog's signal); after "expert": (entry, corrected value or None)
         self.verdict_lines: List[str] = []
+        self.variant: Optional[Any] = None   # after "variant": the chosen one of pending.variants
+        confirmed = pending.entry.status == "confirmed"
         self.setObjectName("claim_question_dialog")
-        self.setWindowTitle(ui_text("pilot.claim.title", self.lang))
+        title = "pilot.claim.title_variant" if pending.variants else "pilot.claim.title"
+        self.setWindowTitle(ui_text(title, self.lang))
         layout = QVBoxLayout(self)
         self.lbl_claim = plain_label(question_text(pending, self.lang, verdict), self)
         self.lbl_claim.setObjectName("lbl_claim_question")
@@ -56,8 +73,9 @@ class ClaimQuestionDialog(QDialog):
         buttons = QDialogButtonBox(self)
         self.btn_use = self._button(buttons, "btn_claim_use", "pilot.claim.use", "use")
         self.btn_confirm = self._button(buttons, "btn_claim_confirm", "pilot.claim.confirm", "confirm")
+        self.btn_variants = [self._variant_button(buttons, number, claim)
+                             for number, claim in enumerate(pending.variants, 1)]
         self.btn_skip = self._button(buttons, "btn_claim_skip", "pilot.claim.skip", "skip")
-        confirmed = getattr(pending.entry, "status", "") == "confirmed"
         # without the archive there is nothing to confirm in; an entry confirmed after the expert needs no second one
         self.btn_confirm.setEnabled(can_confirm and not confirmed)
         self.btn_expert = QPushButton(button_text(ui_text("pilot.claim.expert", self.lang)), self)
@@ -76,6 +94,20 @@ class ClaimQuestionDialog(QDialog):
         button.clicked.connect(lambda _=False, d=decision: self._answer(d))
         box.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
         return button
+
+    def _variant_button(self, box: QDialogButtonBox, number: int, claim: Any) -> QPushButton:
+        value = one_line(as_written(claim))
+        text = ui_text("pilot.claim.use_variant", self.lang, value=value if len(value) <= 40 else f"{value[:39]}…")
+        button = QPushButton(button_text(text), self)
+        button.setObjectName(f"btn_claim_variant_{number}")
+        button.setAutoDefault(False)
+        button.clicked.connect(lambda _=False, chosen=claim: self._take(chosen))
+        box.addButton(button, QDialogButtonBox.ButtonRole.ActionRole)
+        return button
+
+    def _take(self, claim: Any) -> None:
+        self.variant = claim
+        self._answer("variant")
 
     def ask_expert(self) -> None:
         """Ask the Expert...: the expert's dialog; after an acceptance the question ends with "expert" so the caller
@@ -105,7 +137,8 @@ def ask_claim(parent: Any, pending: Any, lang: Optional[str] = None, *, can_conf
 def claim_answer(parent: Any, pending: Any, framework: Any, lang: Optional[str] = None, *, can_confirm: bool = True,
                  verdict: Optional[List[str]] = None) -> ClaimQuestionDialog:
     """The question with *Ask the Expert...* (`framework` given); the closed dialog holds `decision` ("use",
-    "confirm", "skip" or "expert"), and after "expert" `accepted_entry` and `verdict_lines`."""
+    "confirm", "variant", "skip" or "expert"), after "variant" `variant`, and after "expert" `accepted_entry` and
+    `verdict_lines`."""
     dialog = ClaimQuestionDialog(pending, parent, lang, can_confirm=can_confirm, framework=framework, verdict=verdict)
     dialog.exec()
     return dialog

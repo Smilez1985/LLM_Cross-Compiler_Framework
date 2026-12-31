@@ -22,6 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple
 
+from orchestrator.Core.archive_variants import lines as variant_lines
 from orchestrator.schemas.archive import ArchiveEntry
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.said import say
@@ -89,8 +90,10 @@ def _section(entry: ArchiveEntry) -> List[str]:
     if entry.evidence:
         lines += ["", "Evidence:", ""] + [_evidence(item, entry.origins) for item in entry.evidence]
     for claim in entry.competing:
-        lines += ["", f"Other value, kept apart: {plain(claim.value)} ({claim.independent_sources} independent "
-                      f"source(s)): {plain(claim.text)}", ""]
+        status = claim.status + (f" by {claim.confirmed_by}" if claim.confirmed_by else "")
+        lines += ["", f"Variant, kept apart: {plain(claim.value)} ({claim.independent_sources} independent "
+                      f"source(s), {status}): {plain(claim.text)}", ""]
+        lines += [f"- {plain(line)}" for line in variant_lines(claim)]
         lines += [_evidence(item, claim.origins) for item in claim.evidence]
     return lines + [""]
 

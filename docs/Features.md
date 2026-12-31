@@ -1462,12 +1462,19 @@ The same statement in other words is one claim: an entry can carry a typed value
 normalized so that "6.0 TOPS" and "6 tops" or "v1.09.5" and "1.9.5" are the same, and a second source of the same value
 adds to the entry instead of replacing it. Ditto (or an AI app) can propose a claim about a web page that is already in
 the knowledge base with the optional tool `propose_archive_claim`, hidden until you enable it: fixed rules check it
-against the stored page (the quote is on it, the value is in the quote, a public web page), and the framework, never the
-model, sets its ground. One page enters unconfirmed and waits for more; two pages of different domains with the same
-passage count once (a mirror). When pages give another value for the same key, it is kept as a competing claim, never
-replacing the entry, and Ditto confirms neither, also above the level's number. Before Ditto fills an unconfirmed claim
-into the module wizard's form, it asks you, with the expert on request (above); the hardware probe gives the questions
-Ditto searches for (`research_questions` of `get_hardware_probe`).
+against the stored page (the quote is on it, the value is in the quote, a public web page), and the framework, never
+the model, sets its ground. One page enters unconfirmed and waits for more; two pages of different domains with the
+same passage count once (a mirror). When pages give another value for the same key, it is kept as a variant beside the
+entry ([decision](DESIGN.md#decision-round-138)). The manufacturer's value is the entry's; as long as no source of the
+manufacturer is among them, Ditto confirms neither value, also above the level's number. A variant is not a mistake by
+default: Ditto looks for the reason why it differs, for what it holds (a board, a chip, a kernel, a distribution, a
+version) and whether it still works, and records each only with a quote from a stored page. Until then it says "reason
+unknown", and the hardware probe's questions ask for it. A variant is confirmed on its own, by you or by Ditto with
+enough independent sources, and you can remove it; it stays when a build or the expert gives the entry a new value.
+Before Ditto fills an unconfirmed claim into the module wizard's form, it asks you, with the expert on request (above).
+It also asks when a variant applies to your hardware, even if the entry's value is confirmed: the question names the
+variant with its reason and has a button that takes it instead, marked in the form and undoable. The hardware probe
+gives the questions Ditto searches for (`research_questions` of `get_hardware_probe`).
 
 You change what is stored only by talking with Ditto ([decision](DESIGN.md#decision-round-147)): you read it (the
 vault, or the archive's Markdown export with Qdrant Edge), and when a statement is wrong, for example that the RK3566
@@ -1730,7 +1737,7 @@ In the chat (GUI) and with `llm-cli ditto ask`, Ditto can use the same tools as 
 | `web_search` | external, optional | Ditto's web search for an AI: addresses, titles and short texts of strangers with their origin (manufacturer, repository, forum, other), never a page; hidden until you enable it, and you answer every search with the exact words that leave this computer (after the privacy filter) and where they go; a question with a path of this computer or a secret is refused before it is shown; no standing approval covers it; at most 60 a day |
 | `search_upstream` | external, optional | The issues and pull requests of the manifest's GitHub repositories: `search` (open, closed or both; one repository or the three the manifest ranks first), `issue` (its text and first comments), `pull` (changed files and diff, capped) and `rules` (CONTRIBUTING, AGENTS, the pull-request template); every text a stranger's; the question through the privacy filter; hidden until you enable it, then asked before each call or allowed for good by you; at most 200 a day |
 | `upstream_pull_request` | external, optional | A fix Ditto made here, proposed upstream one step per call: `fork` (the person's fork), `push` (a unified diff against a stated upstream commit, as one commit on a new branch of the fork) and `open` (the pull request); a project that refuses AI pull requests is refused before anything is sent; `Assisted-by:` and the AI disclosure added; one open pull request per repository; hidden until you enable it, then asked on every call in the framework's own window, never allowed for good, never delegated; at most 10 steps a day |
-| `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; hidden until you enable it, then no question per claim |
+| `propose_archive_claim` | local write, optional | Proposes one claim for Ditto's archive about a web page already in the knowledge base: key, typed value, sentence, the page's address and a quote; with `about` `reason`, `applies_to` or `state` it records why a variant differs, what it holds for and whether it still works; fixed rules check it against the stored page, the framework sets the ground, a claim that fails a rule is not stored and says why; hidden until you enable it, then no question per claim |
 | `propose_knowledge_correction` | local write, optional | Proposes to correct one wrong statement you named: one excerpt of a knowledge source (the wrong words copied exactly, the corrected words, the ground) or one entry of Ditto's archive (deleted, or corrected with its value, a sentence and public https sources); you see exactly what changes in the framework's own window and decide every call (never a standing approval, a delegation or an app's own form); the excerpt keeps its source's own words and is shown as your correction, and you can undo it; hidden until you enable it |
 | `read_framework_log` | read, optional | The newest entries of the framework's log (`llmcf logs show`): level, the last minutes, the part of the framework and how many; each with its time, level, part, program, message and an error's type and last trace lines; paths only as folder labels or file names, secrets redacted; hidden until you enable it (the known errors in it reach `run_mojo_oracle` without it) |
 | `remove_pack` | external, optional | Ask to uninstall one installed community pack: you see its folder, its import notes and the excerpts only it holds in the framework's own window and decide; it goes to the trash; hidden until you enable it, always asked |

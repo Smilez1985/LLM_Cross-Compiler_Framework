@@ -2004,9 +2004,9 @@ llm-cli ditto archive
 llm-cli ditto archive list [--status confirmed|unconfirmed] [--copies] [--json]
 llm-cli ditto archive search QUERY [--confirmed-only] [--json]
 llm-cli ditto archive show ID [--json]
-llm-cli ditto archive confirm ID
-llm-cli ditto archive unconfirm ID
-llm-cli ditto archive delete ID [--yes]
+llm-cli ditto archive confirm ID [--variant VALUE]
+llm-cli ditto archive unconfirm ID [--variant VALUE]
+llm-cli ditto archive delete ID [--variant VALUE] [--yes]
 llm-cli ditto archive undo KEY_OR_ID [--yes]
 llm-cli ditto archive export --to FOLDER [--json]
 llm-cli ditto archive level [low|mid|high] [--json]
@@ -2035,11 +2035,11 @@ key replaces the older one; when you had confirmed the older one, its text is ke
 |---|---|
 | `ditto archive` / `list` | The entries, newest first, with the level and the numbers. `--status` narrows by status, `--copies` lists the copies kept of replaced, confirmed entries, `--json` prints them as JSON. |
 | `search QUERY` | Searches meaning and words together; a copy is never returned. `--confirmed-only` leaves out entries nobody confirmed. |
-| `show ID` | One entry or copy in full with its evidence, each source with its origin (`Evidence: vendor: <address>`; manufacturer, repository, issue, pull request, forum, other page, build or test), whether the value is the manufacturer's own, and the other values of the key kept apart with their sources. `ID` is the id or its first six characters or more. |
-| `confirm ID` / `unconfirm ID` | You confirm an entry, whatever its ground, or take that back (the entry stays). |
-| `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. |
+| `show ID` | One entry or copy in full with its evidence, each source with its origin (`Evidence: vendor: <address>`; manufacturer, repository, issue, pull request, forum, other page, build or test), whether the value is the manufacturer's own, and its variants, the other values of the key kept apart: each with its sources, why it differs, what it applies to and whether it still works. `ID` is the id or its first six characters or more. |
+| `confirm ID` / `unconfirm ID` | You confirm an entry, whatever its ground, or take that back (the entry stays). With `--variant VALUE` you do this for the entry's variant with that value instead. |
+| `delete ID` | Deletes an entry or a copy after a question (No by default; `--yes` skips it). Nothing else deletes an entry but a newer one replacing it. `--variant VALUE` removes only that variant; the entry stays. |
 | `undo KEY_OR_ID` | Brings the text of the newest replacement of that key back, after a question: your confirmed text becomes the entry again and the newer text becomes the copy. |
-| `export --to FOLDER` | Writes the archive as Markdown, one file per topic, readable in any editor or in Obsidian (open the folder as a vault): a new folder `ditto-archive-<UTC time>` inside `FOLDER`, an existing folder on this computer, a USB stick or a network share. A topic is the key before its last part (`target:rk3588`), its file `target/rk3588.md` holds each entry with its sentence, status, ground, value, evidence with origins and other values; `index.md` links every topic. The archive itself is only read, an earlier export is never written over, and the copies kept for `undo` are not exported. `--json` prints the folder and the numbers. Exit code 2 when `FOLDER` is not a folder. |
+| `export --to FOLDER` | Writes the archive as Markdown, one file per topic, readable in any editor or in Obsidian (open the folder as a vault): a new folder `ditto-archive-<UTC time>` inside `FOLDER`, an existing folder on this computer, a USB stick or a network share. A topic is the key before its last part (`target:rk3588`), its file `target/rk3588.md` holds each entry with its sentence, status, ground, value, evidence with origins and variants; `index.md` links every topic. The archive itself is only read, an earlier export is never written over, and the copies kept for `undo` are not exported. `--json` prints the folder and the numbers. Exit code 2 when `FOLDER` is not a folder. |
 | `level [LEVEL]` | Shows the level, or sets it (the setting `ditto_archive_security`; only you change it, an AI app cannot). |
 | `ranking` | The public ranking of models kept on this computer, which decides whether an expert is stronger than Ditto's model: its source, the date it gives, when it was fetched, its licence and attribution, and its first places. `--fetch SOURCE` fetches one now, on your request only (never in offline mode, never by an AI app): `lmarena` (LMArena's text leaderboard, CC BY 4.0), `epoch` (Epoch AI's Capabilities Index, CC BY 4.0) or `artificial_analysis` (Artificial Analysis' Intelligence Index with your own free key, the secret `artificial_analysis_api_key`; its terms allow no copy beyond your computer). It is kept on this computer only. |
 | `expert [PROVIDER:MODEL]` | The stronger model asked as an expert about an unconfirmed claim (`ask-expert`): shown with its check, or set with `PROVIDER:MODEL` and `--effort` (default medium); `--clear` sets none. Only you set it. Refused: Ditto's own model, a provider the catalogue does not know, and a model the kept ranking places below or equal to Ditto's (another model of the same provider is fine); a model the ranking does not list gets a warning and you decide. It names the provider's own web search where the framework can switch it on (Anthropic, OpenAI; OpenRouter's is in beta for another endpoint), else the framework's, and the model's price per million tokens with its source and date (OpenRouter's is read from its API before the call; a model without a known price says so). |
@@ -2059,7 +2059,9 @@ llm-cli ditto archive level high
 
 In the GUI: **Ditto > Ditto's Archive...** shows the list with the search box, **Confirmed only**, the status filter and
 **Show the copies of replaced entries**; the selected entry appears in full below it; **Confirm**, **Take
-Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default), **Export as Markdown...** and the **Level** box
+Confirmation Back**, **Delete...** and **Undo Replacement...** (both ask first, No by default), for the variant chosen in
+**Variant of the entry** the buttons **Confirm Variant**, **Take Back** and **Remove Variant...** (asks first),
+**Export as Markdown...** and the **Level** box
 with **Set Level** do the rest; the **Model ranking** box with **Fetch** fetches a ranking and the line below shows the
 one kept.
 
@@ -3381,8 +3383,9 @@ checks, each reason named at its field. An entry of Ditto's archive is a source 
 before it is used when you run the command yourself: `use` (the entry stays unconfirmed), `confirm` (you checked its
 sources: the entry is confirmed, then used), `expert` (while an expert is usable: [`ditto archive
 ask-expert`](#ditto-archive) for this entry, then the question again with the entry as you accepted it) or `skip` (the
-default: the field stays empty). With `--json` or without
-a person at the command it keeps waiting and is listed. The result is a draft, never a module: `--out FILE` writes its formats as
+default: the field stays empty). When the entry has a variant that applies to this hardware, the question comes also for
+a confirmed entry: it shows each variant with its reason and state, and `variant1` (`variant2` ...) takes that value
+instead. With `--json` or without a person at the command the value keeps waiting and is listed. The result is a draft, never a module: `--out FILE` writes its formats as
 YAML for `module create --formats FILE --ask-values`, `--json` prints it whole for scripts (saved to a file, `module
 create --formats` takes that file too: each proposed format as its values).
 

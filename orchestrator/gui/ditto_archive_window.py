@@ -23,6 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
+from orchestrator.gui.archive_variant_text import about_lines, head_line
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.schemas.archive import LEVELS, SETTING, normalize_level
@@ -103,6 +104,24 @@ class DittoArchiveWindow(QDialog):
         self.lbl_detail = plain_label(self._t("archive.detail.empty"), self)
         self.lbl_detail.setObjectName("lbl_archive_detail")
         layout.addWidget(self.lbl_detail)
+        # the variants of the selected entry (`ditto archive confirm|unconfirm|delete --variant`)
+        variants = QHBoxLayout()
+        self.lbl_variant = plain_label(self._t("archive.variant.label"), self, wrap=False)
+        variants.addWidget(self.lbl_variant)
+        self.cb_variant = QComboBox(self)
+        self.cb_variant.setObjectName("cb_archive_variant")
+        self.cb_variant.setAccessibleName(self._t("archive.variant.label"))
+        self.cb_variant.currentIndexChanged.connect(lambda _=0: self._enable())
+        variants.addWidget(self.cb_variant, stretch=1)
+        self.btn_variant_confirm = self._button("archive.variant.confirm", "btn_archive_variant_confirm",
+                                                lambda: self.change_variant("confirm"))
+        self.btn_variant_unconfirm = self._button("archive.variant.unconfirm", "btn_archive_variant_unconfirm",
+                                                  lambda: self.change_variant("unconfirm"))
+        self.btn_variant_delete = self._button("archive.variant.delete", "btn_archive_variant_delete",
+                                               lambda: self.change_variant("delete"))
+        for button in (self.btn_variant_confirm, self.btn_variant_unconfirm, self.btn_variant_delete):
+            variants.addWidget(button)
+        layout.addLayout(variants)
         self.lbl_state = plain_label("", self)
         self.lbl_state.setObjectName("lbl_archive_state")
         layout.addWidget(self.lbl_state)
@@ -302,6 +321,7 @@ class DittoArchiveWindow(QDialog):
 
     def _selected(self) -> None:
         entry = self.selected_entry()
+        self._fill_variants(entry)
         if entry is None:
             self.lbl_detail.setText(self._t("archive.detail.empty"))
         else:
@@ -314,9 +334,8 @@ class DittoArchiveWindow(QDialog):
                            who=who, evidence=evidence)
             if entry.manufacturer:
                 text += "\n" + self._t("archive.detail.maker", maker=one_line(entry.manufacturer))
-            if entry.competing:
-                text += "\n" + self._t("archive.detail.others",
-                                        values=", ".join(one_line(c.value) for c in entry.competing))
+            for claim in entry.competing:
+                text += "\n" + "\n".join(self._variant_lines(claim))
             if entry.kind == "copy":
                 text += "\n" + self._t("archive.detail.copy", when=one_line(entry.copied_at or ""))
             self.lbl_detail.setText(text)
@@ -327,6 +346,29 @@ class DittoArchiveWindow(QDialog):
         origin = entry.origins.get(item)
         return f"{self._t(f'archive.origin.{origin}')}: {one_line(item)}" if origin else one_line(item)
 
+    def _variant_lines(self, claim: Any) -> List[str]:
+        """A variant in full: its value and sources, why it differs, what it applies to and whether it works."""
+        return [head_line(claim, self.lang), *(f"  {line}" for line in about_lines(claim, self.lang)),
+                *(f"  {self._evidence_line(claim, item)}" for item in claim.evidence)]
+
+    def _fill_variants(self, entry: Optional[Any]) -> None:
+        """The box of the selected entry's variants (none for a copy); the one chosen before stays chosen."""
+        before = self.cb_variant.currentData()
+        claims = entry.competing if entry is not None and entry.kind == "entry" else []
+        self.cb_variant.clear()
+        for claim in claims:
+            self.cb_variant.addItem(one_line(claim.value), claim.value)
+        found = self.cb_variant.findData(before)
+        if found > 0:
+            self.cb_variant.setCurrentIndex(found)
+
+    def selected_variant(self) -> Optional[Any]:
+        """The chosen variant of the selected entry, None without one."""
+        entry, value = self.selected_entry(), self.cb_variant.currentData()
+        if entry is None or entry.kind != "entry":
+            return None
+        return next((c for c in entry.competing if c.value == value), None)
+
     def _enable(self) -> None:
         entry = self.selected_entry()
         is_entry = entry is not None and entry.kind == "entry"
@@ -335,6 +377,11 @@ class DittoArchiveWindow(QDialog):
         self.btn_delete.setEnabled(entry is not None)
         self.btn_undo.setEnabled(entry is not None and any(c.key == entry.key for c in self.copies))
         self.btn_ask_expert.setEnabled(is_entry and entry.status != "confirmed")
+        variant = self.selected_variant()
+        self.cb_variant.setEnabled(variant is not None)
+        self.btn_variant_confirm.setEnabled(variant is not None and variant.confirmed_by != "person")
+        self.btn_variant_unconfirm.setEnabled(variant is not None and variant.status == "confirmed")
+        self.btn_variant_delete.setEnabled(variant is not None)
 
     # --- the person's actions (`ditto archive confirm`, `unconfirm`, `delete`, `undo`) -------------------------------
 
@@ -365,6 +412,19 @@ class DittoArchiveWindow(QDialog):
             self._tell("information", self._t("archive.select_first"))
             return
         self._act(lambda archive: archive.unconfirm(entry.id), "archive.done", entry)
+
+    def change_variant(self, action: str) -> None:
+        """The person's action on the chosen variant: confirm, take back, or remove it (asked first)."""
+        entry, claim = self.selected_entry(), self.selected_variant()
+        if entry is None or claim is None:
+            self._tell("information", self._t("archive.variant.none"))
+            return
+        if action == "delete" and not ask(self, self._t("archive.title"), self._t(
+                "archive.variant.delete.ask", entry=one_line(entry.key), value=one_line(claim.value),
+                text=one_line(claim.text))):
+            return
+        self._act(lambda archive: getattr(archive, f"{action}_variant")(entry.id, claim.value),
+                  "archive.deleted" if action == "delete" else "archive.done", entry)
 
     def delete(self) -> None:
         entry = self.selected_entry()

@@ -59,7 +59,31 @@ TEXTS = {
         "archive.detail.copy": "Kept when a newer entry replaced it ({when}); undoing the replacement brings it back.",
         "archive.detail.nothing": "none",
         "archive.detail.maker": "The value is the manufacturer's own: {maker}",
-        "archive.detail.others": "Other values, kept apart: {values}",
+        # the variants of an entry (Core/archive_variants.py): deviations with their reason
+        "archive.variant.label": "Variant of the entry:",
+        "archive.variant.confirm": "Confirm Variant",
+        "archive.variant.unconfirm": "Take Back",
+        "archive.variant.delete": "Remove Variant...",
+        "archive.variant.none": "Select an entry with a variant first.",
+        "archive.variant.delete.ask": "Remove this variant? The entry itself stays.\n\n{entry}\n{value}\n{text}",
+        "archive.variant.head": "Variant, kept apart: {value} ({sources} independent source(s), {status})",
+        "archive.variant.reason": "Why it differs: {why}",
+        "archive.variant.no_reason": "reason unknown",
+        "archive.variant.applies": "Applies to {scope} {name}: {fact}",
+        "archive.variant.scope.board": "the board",
+        "archive.variant.scope.chip": "the chip",
+        "archive.variant.scope.kernel": "the kernel",
+        "archive.variant.scope.distribution": "the distribution",
+        "archive.variant.scope.version": "the version",
+        "archive.variant.scope.other": "the case",
+        "archive.variant.state": "State: {state}",
+        "archive.variant.state_fact": "State: {state}: {fact}",
+        "archive.variant.state.unknown": "unknown",
+        "archive.variant.state.works": "works",
+        "archive.variant.state.works.since": "works with {version}",
+        "archive.variant.state.broken": "broken",
+        "archive.variant.state.broken.since": "broken since {version}",
+        "archive.variant.fact": "{text} ({origin}: {address})",
         "archive.origin.vendor": "manufacturer",
         "archive.origin.repository": "repository",
         "archive.origin.issue": "issue",
@@ -99,6 +123,12 @@ TEXTS = {
         "archive.expert.refused": "This model cannot be the expert: {reason}",
         # the question before a value of an unconfirmed entry is used (gui/claim_question.py)
         "pilot.claim.title": "An unconfirmed claim of Ditto's archive",
+        "pilot.claim.title_variant": "Ditto's archive knows a variant for this hardware",
+        "pilot.claim.text_confirmed": "Ditto would fill {field} of the format {format} with:\n{value}\n\nThe value "
+                                      "rests on a confirmed entry of Ditto's archive.\n\nThe entry ({entry}):\n{text}"
+                                      "\n\nIts sources:\n{evidence}\n\nUse it, or leave the field empty.",
+        "pilot.claim.variant": "A variant applies to this hardware: {value}\n{text}",
+        "pilot.claim.use_variant": "Take the variant {value}",
         "pilot.claim.text": "Ditto would fill {field} of the format {format} with:\n{value}\n\nThe value rests on an "
                             "entry of Ditto's archive that is not confirmed: {have} of {needed} independent domains "
                             "say it.{competing}\n\nThe entry ({entry}):\n{text}\n\nIts sources:\n{evidence}\n\n"
@@ -189,7 +219,32 @@ TEXTS = {
                                "zu machen bringt ihn zurück.",
         "archive.detail.nothing": "keine",
         "archive.detail.maker": "Der Wert ist der eigene des Herstellers: {maker}",
-        "archive.detail.others": "Andere Werte, getrennt aufbewahrt: {values}",
+        # die Varianten eines Eintrags (Core/archive_variants.py): Abweichungen mit ihrem Grund
+        "archive.variant.label": "Variante des Eintrags:",
+        "archive.variant.confirm": "Variante bestätigen",
+        "archive.variant.unconfirm": "Zurücknehmen",
+        "archive.variant.delete": "Variante entfernen ...",
+        "archive.variant.none": "Wähle zuerst einen Eintrag mit einer Variante aus.",
+        "archive.variant.delete.ask":
+            "Diese Variante entfernen? Der Eintrag selbst bleibt.\n\n{entry}\n{value}\n{text}",
+        "archive.variant.head": "Variante, getrennt aufbewahrt: {value} ({sources} unabhängige Quelle(n), {status})",
+        "archive.variant.reason": "Warum sie abweicht: {why}",
+        "archive.variant.no_reason": "Grund unbekannt",
+        "archive.variant.applies": "Gilt für {scope} {name}: {fact}",
+        "archive.variant.scope.board": "das Board",
+        "archive.variant.scope.chip": "den Chip",
+        "archive.variant.scope.kernel": "den Kernel",
+        "archive.variant.scope.distribution": "die Distribution",
+        "archive.variant.scope.version": "die Version",
+        "archive.variant.scope.other": "den Fall",
+        "archive.variant.state": "Stand: {state}",
+        "archive.variant.state_fact": "Stand: {state}: {fact}",
+        "archive.variant.state.unknown": "unbekannt",
+        "archive.variant.state.works": "funktioniert",
+        "archive.variant.state.works.since": "funktioniert mit {version}",
+        "archive.variant.state.broken": "funktioniert nicht mehr",
+        "archive.variant.state.broken.since": "funktioniert nicht mehr seit {version}",
+        "archive.variant.fact": "{text} ({origin}: {address})",
         "archive.origin.vendor": "Hersteller",
         "archive.origin.repository": "Repository",
         "archive.origin.issue": "Issue",
@@ -227,6 +282,12 @@ TEXTS = {
         "archive.expert.set": "Experten setzen",
         "archive.expert.refused": "Dieses Modell kann nicht der Experte sein: {reason}",
         "pilot.claim.title": "Eine unbestätigte Aussage aus Dittos Archiv",
+        "pilot.claim.title_variant": "Dittos Archiv kennt eine Variante für diese Hardware",
+        "pilot.claim.text_confirmed": "Ditto würde {field} des Formats {format} so füllen:\n{value}\n\nDer Wert beruht "
+                                      "auf einem bestätigten Eintrag in Dittos Archiv.\n\nDer Eintrag ({entry}):\n"
+                                      "{text}\n\nSeine Quellen:\n{evidence}\n\nVerwenden, oder das Feld leer lassen.",
+        "pilot.claim.variant": "Für diese Hardware gilt eine Variante: {value}\n{text}",
+        "pilot.claim.use_variant": "Variante {value} nehmen",
         "pilot.claim.text": "Ditto würde {field} des Formats {format} so füllen:\n{value}\n\nDer Wert beruht auf "
                             "einem Eintrag in Dittos Archiv, der nicht bestätigt ist: {have} von {needed} unabhängigen "
                             "Domains sagen es.{competing}\n\nDer Eintrag ({entry}):\n{text}\n\nSeine Quellen:\n"

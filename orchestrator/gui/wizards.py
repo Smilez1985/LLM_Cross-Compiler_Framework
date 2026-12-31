@@ -1481,7 +1481,8 @@ class ModuleCreationWizard(QWizard):
             self.formats_form.load_proposal(proposal)
 
     def decide_pending(self, proposal) -> None:
-        """The framework's question per value that rests on an unconfirmed entry of Ditto's archive
+        """The framework's question per value that rests on an unconfirmed entry of Ditto's archive, or whose entry
+        has a variant for this hardware
         (gui/claim_question.py), before the form shows the proposal: the person's answer goes into the proposal
         (FormatProposal.decide). A confirmation that fails is shown and asked again; after the expert's verdict was
         accepted (*Ask the Expert...*) the question comes again with the entry as accepted and the verdict shown."""
@@ -1500,7 +1501,7 @@ class ModuleCreationWizard(QWizard):
                     verdict = answer.verdict_lines
                     continue
                 try:
-                    proposal.decide(pending, decision, archive)
+                    proposal.decide(pending, decision, archive, getattr(answer, "variant", None))
                 except Exception as e:  # noqa: BLE001 - the archive could not confirm it: shown, asked again
                     plain_box(self, "warning", ui_text("pilot.claim.title"),
                               ui_text("pilot.claim.failed", reason=error_text(e)))

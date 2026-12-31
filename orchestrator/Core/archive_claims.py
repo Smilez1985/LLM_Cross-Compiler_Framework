@@ -19,19 +19,21 @@ page (Deep Ingest put it there, with its notice and opt-out checks); nothing is 
 
 The result is a `Candidate` with `origin="web"`, which `DittoArchive.record` checks again (key, sentence, value, private
 data) and never lets replace an entry.
+
+What a page says about a variant of an entry (why it differs, what it applies to, whether it still works; step 3b) is
+checked the same way (`check_fact`): the quote is on the stored page and the words the fact rests on are in the quote.
 """
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Dict, Optional, Tuple
 
+from orchestrator.Core.archive_variants import FactOffer, rule_broken
 from orchestrator.Core.ditto_archive import Candidate
-from orchestrator.schemas.archive import VALUE_TYPES, comparable_text, normalize_value
+from orchestrator.schemas.archive import QUOTE_MAX, QUOTE_MIN, VALUE_TYPES, comparable_text, normalize_value
 from orchestrator.utils import archive_sources
 
-QUOTE_MIN = 20
-QUOTE_MAX = 400
 PASSAGE_CONTEXT = 200      # characters on each side of the quote that make the passage's fingerprint
 _NUMBER_TOKEN = re.compile(r"(?<![\w.])[-+]?\d{1,30}(?:\.\d{1,30})?(?:\s*[A-Za-z%][A-Za-z0-9%/]{0,15})?")
 _VERSION_TOKEN = re.compile(r"(?<![\w.])[vV]?\d{1,9}(?:\.\d{1,9}){1,5}(?![\w.]\d)")
@@ -83,6 +85,35 @@ def page_text(rag: Any, address: str) -> Tuple[str, str]:
     return str(entry.get("kind") or ""), "\n".join(str(c.get("original") or c.get("content") or "") for c in chunks)
 
 
+def quoted_page(rag: Any, address: str, raw_quote: str) -> Tuple[str, str, str]:
+    """(the quote on one line, the fingerprint of its passage, "") for a quote that is on a public web page of the
+    knowledge base, or ("", "", why it is not)."""
+    if not archive_sources.host_of(address):
+        return "", "", "the page must be a public https address"
+    quote = " ".join(str(raw_quote or "").split())
+    if not QUOTE_MIN <= len(quote) <= QUOTE_MAX:
+        return "", "", f"the quote must be {QUOTE_MIN} to {QUOTE_MAX} characters"
+    kind, text = page_text(rag, address)
+    if not kind:
+        return "", "", "the page is not in the knowledge base; take it in with Deep Ingest first"
+    if kind != "web":
+        return "", "", "only a public web page of the knowledge base can ground a claim (not a private page, a pack " \
+                       "or the framework's documents)"
+    fingerprint = passage_fingerprint(text, quote)
+    return (quote, fingerprint, "") if fingerprint else ("", "", "the quote is not on the stored page")
+
+
+def check_fact(rag: Any, offer: FactOffer) -> Tuple[Optional[FactOffer], str]:
+    """(the fact for DittoArchive.describe, "") or (None, why it is refused)."""
+    address = str(offer.address or "").strip()
+    quote, _fingerprint, why = quoted_page(rag, address, offer.quote)
+    if why:
+        return None, why
+    ready = replace(offer, address=address, quote=quote, words=" ".join(str(offer.words or "").split()))
+    why = rule_broken(ready)
+    return (None, why) if why else (ready, "")
+
+
 def check_claim(rag: Any, table: Dict[str, Any], offer: ClaimOffer) -> Tuple[Optional[Candidate], str]:
     """(the candidate for the archive, "") or (None, why the claim is refused)."""
     address = str(offer.address or "").strip()
@@ -95,18 +126,9 @@ def check_claim(rag: Any, table: Dict[str, Any], offer: ClaimOffer) -> Tuple[Opt
     value = normalize_value(offer.value_type, offer.value)
     if not value:
         return None, f"the value is not a {offer.value_type}"
-    quote = " ".join(str(offer.quote or "").split())
-    if not QUOTE_MIN <= len(quote) <= QUOTE_MAX:
-        return None, f"the quote must be {QUOTE_MIN} to {QUOTE_MAX} characters"
-    kind, text = page_text(rag, address)
-    if not kind:
-        return None, "the page is not in the knowledge base; take it in with Deep Ingest first"
-    if kind != "web":
-        return None, "only a public web page of the knowledge base can ground a claim (not a private page, a pack or " \
-                     "the framework's documents)"
-    fingerprint = passage_fingerprint(text, quote)
-    if not fingerprint:
-        return None, "the quote is not on the stored page"
+    quote, fingerprint, why = quoted_page(rag, address, offer.quote)
+    if why:
+        return None, why
     if not value_in_quote(offer.value_type, value, quote):
         return None, "the value is not in the quote"
     ground = "vendor" if archive_sources.vendor_of(address, table) else "sources"
@@ -114,5 +136,5 @@ def check_claim(rag: Any, table: Dict[str, Any], offer: ClaimOffer) -> Tuple[Opt
                      {address: fingerprint}), ""
 
 
-__all__ = ["ClaimOffer", "PASSAGE_CONTEXT", "QUOTE_MAX", "QUOTE_MIN", "check_claim", "page_text", "passage_fingerprint",
-           "value_in_quote"]
+__all__ = ["ClaimOffer", "PASSAGE_CONTEXT", "QUOTE_MAX", "QUOTE_MIN", "check_claim", "check_fact", "page_text",
+           "passage_fingerprint", "quoted_page", "value_in_quote"]
