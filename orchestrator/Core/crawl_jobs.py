@@ -126,14 +126,8 @@ class CrawlJobService:
 
     def notice_needed(self) -> bool:
         """Whether the person still has to read the Deep Ingest notice (also when it cannot be told)."""
-        from orchestrator.utils.crawl_notice import CrawlNotice
-        state = self._state_dir()
-        if state is None:
-            return True
-        try:
-            return CrawlNotice(state).needed()
-        except OSError:
-            return True
+        from orchestrator.utils.crawl_notice import needed_for
+        return needed_for(getattr(self.framework, "config", None))
 
     def rag(self):
         get = getattr(self.framework, "get_component", None)

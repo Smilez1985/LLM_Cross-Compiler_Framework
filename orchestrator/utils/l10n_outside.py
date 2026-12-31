@@ -121,6 +121,9 @@ TEXTS = {
         "github.answer.large": "GitHub's answer is larger than the framework reads.",
         "github.moved": "GitHub moved the call more than twice.",
         "github.not_in_manifest": "'{name}' is no GitHub repository of the manifest; only those are read.",
+        "github.private": "'{name}' is a private repository on GitHub; only public pages become a source.",
+        "github.not_a_fork": "'{name}' is no GitHub repository of the manifest and no fork of one; it is not read.",
+        "github.item_moved": "GitHub leads {name}#{number} to another repository; name the issue by its new address.",
         "github.service": "The call through the store service failed: {why}",
         "github.wait": "GitHub asked to wait; the next call is possible in {seconds} seconds.",
         "github.unreachable": "GitHub could not be reached: {error}.",
@@ -377,6 +380,11 @@ TEXTS = {
         "github.answer.large": "Die Antwort von GitHub ist größer, als das Framework liest.",
         "github.moved": "GitHub leitete den Aufruf mehr als zweimal weiter.",
         "github.not_in_manifest": "„{name}“ ist kein GitHub-Repository des Manifests; nur diese werden gelesen.",
+        "github.private": "„{name}“ ist auf GitHub ein privates Repository; nur öffentliche Seiten werden zur Quelle.",
+        "github.not_a_fork":
+            "„{name}“ ist kein GitHub-Repository des Manifests und kein Fork davon; es wird nicht gelesen.",
+        "github.item_moved":
+            "GitHub leitet {name}#{number} zu einem anderen Repository; nenne das Issue mit seiner neuen Adresse.",
         "github.service": "Der Aufruf über den Speicherdienst schlug fehl: {why}",
         "github.wait": "GitHub bat um Geduld; der nächste Aufruf ist in {seconds} Sekunden möglich.",
         "github.unreachable": "GitHub war nicht erreichbar: {error}.",

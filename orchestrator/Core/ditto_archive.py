@@ -32,6 +32,8 @@ knowledge base has. Everyone who uses the harness may read it; only the person c
   a quote of a page (Core/archive_variants.py; `describe`), and with a confirmation of its own: the person's at will,
   Ditto's beside the manufacturer's value with enough independent sources. A tool's result or the expert's corrected
   value that takes an entry's place leaves its variants beside it.
+- Phase 2, part 3, step 3c: an issue or a pull request the evidence names carries the state it had on the day it was
+  read into the knowledge base (`states`, Core/upstream_pages.py), looked up again with every write.
 - Ditto confirms an entry only when enough independent sources (different registrable domains) say the same: 3, 5 or 7
   by the person's level `ditto_archive_security`. A manufacturer's page or a passed test lets an entry in and never
   confirms it alone.
@@ -48,13 +50,13 @@ from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
 from orchestrator.Core import archive_variants
 from orchestrator.Core.archive_markdown import MarkdownExport, write_markdown
-from orchestrator.Core.archive_origins import Origins
+from orchestrator.Core.archive_origins import Origins, github_item, taken_states
 from orchestrator.rag.embeddings import check_vectors
 from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.archive import (
     ARCHIVE_ALIAS, COMPETING_MAX, DEFAULT_LEVEL, EVIDENCE_MAX, LEVELS, SETTING, TEXT_MAX, VALUE_TYPES, ArchiveEntry,
     CompetingClaim, Ground, ValueType, as_ground, as_value_type, comparable_text, confirm_needed, normalize_level,
-    normalize_value, valid_evidence, valid_key)
+    normalize_value, valid_evidence, valid_key, valid_states)
 from orchestrator.security import personal_data, secret_patterns
 from orchestrator.security.paths import scrub_for_ai
 from orchestrator.utils import archive_sources
@@ -250,6 +252,7 @@ class DittoArchive:
             copied_at=payload.get("copied_at") or None,
             independent_sources=self.independent(evidence, self._stored_passages(payload.get("passages"), evidence)),
             passages=self._stored_passages(payload.get("passages"), evidence),
+            states={a: s for a, s in valid_states(payload.get("states")).items() if a in evidence},
             competing=self._stored_competing(payload.get("competing")), **self._stored_value(payload))
         return self._with_origins(entry)
 
@@ -269,6 +272,25 @@ class DittoArchive:
         return claim.model_copy(update={"origins": self.origins.of(claim.evidence, key), "reason": fact(claim.reason),
                                         "applies_to": [fact(f) for f in claim.applies_to],
                                         "state_fact": fact(claim.state_fact)})
+
+    def _with_states(self, rag: Any, entry: ArchiveEntry) -> ArchiveEntry:
+        """`entry` with the state of each issue and pull request it, its variants or their facts rest on, as the
+        knowledge base has it now ("merged 2026-12-31"); one the knowledge base holds no more keeps the state it had."""
+        items = [a for c in entry.competing for a in
+                 (*c.evidence, *(f.address for f in (c.reason, *c.applies_to, c.state_fact) if f is not None))]
+        if not any(github_item(a) for a in (*entry.evidence, *items)):
+            return entry
+        now = taken_states(rag.list_sources())
+
+        def of(evidence: List[str], old: Dict[str, str]) -> Dict[str, str]:
+            return {a: s for a in evidence if (s := now.get(a) or old.get(a, ""))}
+
+        def fact(item: Any) -> Any:
+            return None if item is None else item.model_copy(update={"taken": now.get(item.address) or item.taken})
+        claims = [c.model_copy(update={"states": of(c.evidence, c.states), "reason": fact(c.reason),
+                                       "applies_to": [fact(f) for f in c.applies_to],
+                                       "state_fact": fact(c.state_fact)}) for c in entry.competing]
+        return entry.model_copy(update={"states": of(entry.evidence, entry.states), "competing": claims})
 
     @staticmethod
     def _stored_passages(raw: Any, evidence: List[str]) -> Dict[str, str]:
@@ -305,7 +327,8 @@ class DittoArchive:
                 "created": entry.created, "updated": entry.updated, "copied_from": entry.copied_from,
                 "copied_at": entry.copied_at, "value_type": entry.value_type, "value": entry.value,
                 "passages": dict(entry.passages), "competing": [c.model_dump() for c in entry.competing],
-                "origins": dict(entry.origins), "manufacturer": entry.manufacturer, "embedding_model": model_id}
+                "origins": dict(entry.origins), "states": dict(entry.states), "manufacturer": entry.manufacturer,
+                "embedding_model": model_id}
 
     @staticmethod
     def _passage(key: str, text: str) -> str:
@@ -436,11 +459,12 @@ class DittoArchive:
             claim, reason = archive_variants.described(old.competing[index], offer)
             if reason:
                 return self._drop(reason)
-            entry = self._with_origins(archive_variants.replaced(old, index, claim))
+            rag = self._rag()
+            entry = self._with_states(rag, self._with_origins(archive_variants.replaced(old, index, claim)))
             if entry == old:
                 return RecordResult("unchanged", entry=old)
             entry = entry.model_copy(update={"updated": self._clock()})
-            self._put(self._rag(), store, entry)
+            self._put(rag, store, entry)
             return RecordResult("described", entry=entry)
 
     def _write(self, store: Any, candidate: Checked) -> RecordResult:
@@ -458,7 +482,7 @@ class DittoArchive:
                           "passages": _merge_passages(old.passages, candidate.passages, evidence)}
                 if old.value is None and candidate.value_type:
                     update.update(value_type=candidate.value_type, value=candidate.value)
-                entry = old.model_copy(update=update)
+                entry = self._with_states(rag, old.model_copy(update=update))
                 outcome = "merged" if entry != old else "unchanged"
             elif old is not None and candidate.origin == "web" and self._takes_over(old, candidate):
                 # the key's manufacturer says another value than an entry no source of the manufacturer backs: its value
@@ -466,7 +490,7 @@ class DittoArchive:
                 entry, outcome = self._promote(rag, store, old, candidate, pid, now), "replaced"
             elif old is not None and candidate.origin == "web":
                 # another value from a web page never replaces: it is a competing claim of the key
-                entry, outcome = self._compete(old, candidate), "contested"
+                entry, outcome = self._with_states(rag, self._compete(old, candidate)), "contested"
                 if entry == old:
                     return RecordResult("unchanged", entry=old)
             else:
@@ -496,7 +520,8 @@ class DittoArchive:
             if (outcome == "unchanged" and old is not None and entry.status == old.status
                     and entry.confirmed_by == old.confirmed_by and entry.competing == old.competing):
                 return RecordResult("unchanged", entry=old)
-            entry = self._with_origins(entry.model_copy(update={"updated": now, "independent_sources": sources}))
+            entry = self._with_states(rag, self._with_origins(
+                entry.model_copy(update={"updated": now, "independent_sources": sources})))
             self._put(rag, store, entry)
             return RecordResult(outcome if outcome != "unchanged" else "merged", entry=entry)
 
@@ -521,11 +546,13 @@ class DittoArchive:
         when it has a typed value and there is room, and as a copy when it has none, when there is no room or when the
         person had confirmed it, so nothing is dropped."""
         evidence, passages = list(candidate.evidence), dict(candidate.passages)
+        states: Dict[str, str] = {}
         claims: List[CompetingClaim] = []
         for claim in old.competing:
             if claim.value_type == candidate.value_type and claim.value == candidate.value:
                 evidence = list(dict.fromkeys(evidence + claim.evidence))[:EVIDENCE_MAX]
                 passages = {**claim.passages, **passages}
+                states.update(claim.states)
             else:
                 claims.append(claim)
         kept = old.value_type is not None and old.value is not None and len(claims) < COMPETING_MAX
@@ -535,6 +562,7 @@ class DittoArchive:
                                          status="confirmed" if by_person else "unconfirmed",
                                          confirmed_by="person" if by_person else None,
                                          evidence=list(old.evidence), passages=dict(old.passages),
+                                         states=dict(old.states),
                                          independent_sources=self.independent(old.evidence, old.passages)))
         if not kept or (old.status == "confirmed" and old.confirmed_by == "person"):
             copy = old.model_copy(update={"id": entry_id(old.key, now), "kind": "copy", "copied_from": old.id,
@@ -543,7 +571,7 @@ class DittoArchive:
         return ArchiveEntry(id=pid, key=candidate.key, text=candidate.text, ground=candidate.ground,
                             evidence=evidence, created=now, value_type=candidate.value_type,
                             value=candidate.value or None, passages=_merge_passages({}, passages, evidence),
-                            competing=claims)
+                            states=states, competing=claims)
 
     def _compete(self, old: ArchiveEntry, candidate: Checked) -> ArchiveEntry:
         """`old` with `candidate` among its competing claims: the same value as one of them adds its evidence there, a

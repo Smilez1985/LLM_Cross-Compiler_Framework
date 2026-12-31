@@ -5864,7 +5864,7 @@ def upstream_issue(ctx: FrameworkContext, repository: str, number: int, as_json:
 @click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
 @pass_context
 def upstream_pull(ctx: FrameworkContext, repository: str, number: int, as_json: bool):
-    """A pull request's changed files and its diff (capped)"""
+    """A pull request's changed files, its commits and its diff (capped)"""
     pull = _upstream_run(ctx, repository, "", lambda reader, _sent, repos: reader.pull(repos[0], number))
     if as_json:
         _upstream_json(pull)
@@ -5874,6 +5874,9 @@ def upstream_pull(ctx: FrameworkContext, repository: str, number: int, as_json: 
     console.print(f"{pull.files_total} files changed")
     for f in pull.files:
         console.print(f"  {escape(f.status):9} +{f.additions} -{f.deletions}  {escape(_printable(f.name))}")
+    console.print(f"{pull.commits_total} commits")
+    for c in pull.commits:
+        console.print(f"  {escape(c.sha[:12])}  {escape(_printable(c.message.partition(chr(10))[0]))}")
     console.print()
     click.echo(_printable(pull.diff))
     if pull.diff_cut:
@@ -6264,7 +6267,9 @@ def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
              f"Confirmed by: {entry.confirmed_by or '-'}; created {entry.created}; updated {entry.updated}"]
     if entry.kind == "copy":
         lines.append(f"Kept when a newer entry replaced it ({entry.copied_at}); undoing the replacement brings it back.")
-    lines += [f"Evidence: {entry.origins.get(item, 'other').replace('_', ' ')}: {item}" for item in entry.evidence]
+    from orchestrator.Core.archive_origins import origin_words
+    lines += [f"Evidence: {origin_words(entry.origins.get(item, ''), entry.states.get(item, ''))}: {item}"
+              for item in entry.evidence]
     if entry.manufacturer:
         lines.append(f"The value is the manufacturer's own: {entry.manufacturer}")
     from orchestrator.Core.archive_variants import lines as variant_lines
@@ -6273,7 +6278,8 @@ def ditto_archive_show(ctx: FrameworkContext, entry_id: str, as_json: bool):
         lines.append(f"Variant, kept apart: {claim.value} ({claim.independent_sources} independent source(s), "
                      f"{status})")
         lines += [f"  {line}" for line in variant_lines(claim)]
-        lines += [f"  {claim.origins.get(item, 'other').replace('_', ' ')}: {item}" for item in claim.evidence]
+        lines += [f"  {origin_words(claim.origins.get(item, ''), claim.states.get(item, ''))}: {item}"
+                  for item in claim.evidence]
     for line in lines:
         console.print(escape(_printable(line)))
 

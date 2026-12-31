@@ -55,6 +55,7 @@ TEXTS = {
         "upstream.text.comment": "--- {author}, {created}\n{text}",
         "upstream.text.more": "({shown} of {total} comments shown)",
         "upstream.text.pull": "Pull request #{number} ({state}): {title}\n{files} files changed",
+        "upstream.text.commits": "Commits: {count}",
         "upstream.text.cut": "(the diff is cut; the list of changed files above is complete)",
         "upstream.text.missing": "Not in the repository: {paths}",
         "upstream.text.norules": "The repository has none of the usual rules files; its README may say more.",
@@ -150,6 +151,7 @@ TEXTS = {
         "upstream.text.comment": "--- {author}, {created}\n{text}",
         "upstream.text.more": "({shown} von {total} Kommentaren gezeigt)",
         "upstream.text.pull": "Pull Request #{number} ({state}): {title}\n{files} Dateien geändert",
+        "upstream.text.commits": "Commits: {count}",
         "upstream.text.cut": "(der Diff ist gekürzt; die Liste der geänderten Dateien oben ist vollständig)",
         "upstream.text.missing": "Nicht im Repository: {paths}",
         "upstream.text.norules": "Das Repository hat keine der üblichen Regeldateien; sein README sagt vielleicht "

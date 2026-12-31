@@ -33,6 +33,8 @@ ISSUE = {"number": 101, "state": "open", "title": "rknpu2 segfault", "html_url":
 COMMENTS = [{"user": {"login": "bob"}, "created_at": "2026-11-30T10:00:00Z", "body": "Same here"},
             {"user": {"login": "carol"}, "created_at": "2026-11-30T11:00:00Z", "body": "Fixed in #102"}]
 PULL = {"number": 102, "state": "closed", "title": "Fix rknpu2 segfault", "changed_files": 1}
+COMMITS = [{"sha": "0123456789abcdef",
+            "commit": {"message": "rknpu2: fix the segfault\n\nThe buffer was freed twice."}}]
 FILES = [{"filename": "ggml/src/ggml-rknpu2.c", "status": "modified", "additions": 3, "deletions": 1}]
 DIFF = b"diff --git a/ggml/src/ggml-rknpu2.c b/ggml/src/ggml-rknpu2.c\n+fixed\n"
 
@@ -68,6 +70,8 @@ class FakeGitHub:
             return Answer(200, {}, DIFF)
         if path.endswith("/pulls/102"):
             return self.json(PULL)
+        if path.endswith("/pulls/102/commits?per_page=100"):
+            return self.json(COMMITS)
         if path.endswith("/pulls/102/files?per_page=100"):
             return self.json(FILES)
         return Answer(404, {}, b'{"message": "Not Found"}')
@@ -154,6 +158,13 @@ class TestReading:
         pull = GitHubReader(http=github).pull("ggml-org/llama.cpp", 102)
         assert pull.files[0].name == "ggml/src/ggml-rknpu2.c" and pull.files_total == 1
         assert pull.diff.startswith("diff --git") and not pull.diff_cut
+        assert [c.sha for c in pull.commits] == ["0123456789abcdef"] and pull.commits_total == 1
+        assert "freed twice" in pull.commits[0].message
+
+    def test_a_pull_request_without_its_diff_asks_for_none(self, github):
+        pull = GitHubReader(http=github).pull("ggml-org/llama.cpp", 102, diff=False)
+        assert pull.diff == "" and not pull.diff_cut and pull.files and pull.commits
+        assert not [c for c in github.calls if c.headers["Accept"].endswith(".diff")]
 
     def test_a_long_diff_is_cut_and_says_so(self, github, monkeypatch):
         monkeypatch.setattr(gh, "DIFF_CAP", 10)
@@ -389,7 +400,8 @@ class TestCommands:
 
     def test_issue_pull_and_rules(self, cli_env):
         assert "Same here" in invoke("issue", "llama_cpp", "101").output
-        assert "ggml-rknpu2.c" in invoke("pull", "ggml-org/llama.cpp", "102").output
+        shown = invoke("pull", "ggml-org/llama.cpp", "102").output
+        assert "ggml-rknpu2.c" in shown and "0123456789ab  rknpu2: fix the segfault" in shown
         out = invoke("rules", "llama_cpp").output
         assert "CONTRIBUTING.md" in out and "Not in the repository" in out
 

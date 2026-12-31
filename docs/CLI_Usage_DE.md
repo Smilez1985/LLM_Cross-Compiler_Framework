@@ -2787,7 +2787,7 @@ ausgegeben. `upstream pr` schlägt einen Fix upstream vor ([unten](#upstream-pr)
 |---|---|
 | `search QUERY` | Passende Issues und Pull Requests: `--repository` (ohne es die drei Repositories, die das Manifest für die Frage zuerst nennt; die Ausgabe nennt sie), `--state all\|open\|closed`, `--kind both\|issue\|pr`, `--limit N` (1 bis 20, Standard 10), `--json`. Die Frage geht zuerst durch den Datenschutzfilter; eine Frage mit einem Pfad dieses Rechners oder einem Geheimnis wird abgelehnt und nirgends hingeschickt. GitHub nimmt höchstens 256 Zeichen samt Repositories. |
 | `issue REPOSITORY NUMBER` | Der Text eines Issues oder Pull Requests und seine ersten 30 Kommentare. `--json`. |
-| `pull REPOSITORY NUMBER` | Die geänderten Dateien eines Pull Requests und sein Diff (nach 100.000 Bytes gekürzt, und es sagt das). `--json`. |
+| `pull REPOSITORY NUMBER` | Die geänderten Dateien eines Pull Requests, seine Commits und sein Diff (nach 100.000 Bytes gekürzt, und es sagt das). `--json`. |
 | `rules REPOSITORY` | Die Beitragsregeln des Repositories: `CONTRIBUTING.md` (im Wurzelverzeichnis oder in `.github/`), `AGENTS.md` und die Pull-Request-Vorlage unter ihren üblichen Namen; die fehlenden werden genannt. `--json`. |
 
 Ohne Token gelten GitHubs Grenzen für anonymes Lesen (10 Suchen pro Minute, 60 andere Lesezugriffe pro Stunde); ein

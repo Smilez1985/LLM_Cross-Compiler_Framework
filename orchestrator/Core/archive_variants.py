@@ -31,6 +31,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable, List, Mapping, Optional, Set, Tuple
 
+from orchestrator.Core.archive_origins import origin_words
 from orchestrator.schemas.archive import (APPLIES_MAX, FACT_TEXT_MAX, FACT_WORDS_MAX, KEY_PATTERN, QUOTE_MAX,
                                           QUOTE_MIN, ArchiveEntry, CompetingClaim, VariantFact, VariantScope,
                                           comparable_text, normalize_value, valid_evidence)
@@ -220,7 +221,7 @@ def as_written(claim: CompetingClaim) -> str:
 
 def fact_line(fact: VariantFact) -> str:
     """A fact as a line: its sentence, its origin and its page."""
-    return f"{fact.text} ({(fact.origin or 'other').replace('_', ' ')}: {fact.address})"
+    return f"{fact.text} ({origin_words(fact.origin, fact.taken)}: {fact.address})"
 
 
 def state_word(claim: CompetingClaim) -> str:

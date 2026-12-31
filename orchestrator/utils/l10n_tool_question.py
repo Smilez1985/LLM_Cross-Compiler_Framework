@@ -172,6 +172,13 @@ TEXTS = {
         "ask.hf.does":
             "Downloads {file} ({size}) of {model} from huggingface.co (commit {commit}) into the models folder.",
         "ask.know.client": "an AI client",
+        "ask.know.claims": (
+            "Puts one claim into Ditto's archive, as {who} proposes, after fixed rules checked it against the stored "
+            "page."),
+        "ask.know.takes_in": (
+            "Reads #{number} of {repository} from GitHub ({address}), {token}, stores it in the knowledge base as a "
+            "public page and puts one claim from it into Ditto's archive, as {who} proposes. Its text is a "
+            "stranger's; nothing is written on GitHub."),
         "ask.know.model_first": "downloaded once first (about {size} from huggingface.co)",
         "ask.know.model_maybe": "downloaded once (about {size}) if it is not on this computer yet",
         "ask.know.model_here": "on this computer already; nothing is downloaded",
@@ -511,6 +518,7 @@ TEXTS = {
         "ask.label.project_s_stance": "Project's stance",
         "ask.label.proposal": "Proposal",
         "ask.label.question": "Question",
+        "ask.label.quote": "Quote",
         "ask.label.recipe": "Recipe",
         "ask.label.recipe_options": "Recipe options",
         "ask.label.recipe_reference": "Recipe reference",
@@ -520,6 +528,7 @@ TEXTS = {
         "ask.label.runtime": "Runtime",
         "ask.label.runtime_block": "Runtime block",
         "ask.label.sandbox": "Sandbox",
+        "ask.label.sentence": "Sentence",
         "ask.label.server": "Server",
         "ask.label.server_runs_as": "Server runs as",
         "ask.label.signed_with": "Signed with",
@@ -540,6 +549,7 @@ TEXTS = {
         "ask.label.undo": "Undo",
         "ask.label.untested": "Untested",
         "ask.label.upstream_commit": "Upstream commit",
+        "ask.label.value": "Value",
         "ask.label.vendor_software": "Vendor software",
         "ask.label.warning": "Warning",
         "ask.label.weights": "Weights",
@@ -876,6 +886,13 @@ TEXTS = {
         "ask.hf.pickle": "PyTorch-Pickle-Gewichte: Sie können beim Laden Code ausführen",
         "ask.hf.does": "Lädt {file} ({size}) von {model} aus huggingface.co (Commit {commit}) in den Modellordner.",
         "ask.know.client": "ein KI-Client",
+        "ask.know.claims": (
+            "Nimmt eine Aussage in Dittos Archiv auf, vorgeschlagen von: {who}; feste Regeln prüfen sie vorher an der "
+            "gespeicherten Seite."),
+        "ask.know.takes_in": (
+            "Liest #{number} von {repository} bei GitHub ({address}), {token}, speichert es als öffentliche Seite in "
+            "der Wissensbasis und nimmt eine Aussage daraus in Dittos Archiv auf, vorgeschlagen von: {who}. Der Text "
+            "stammt von Fremden; auf GitHub wird nichts geschrieben."),
         "ask.know.model_first": "wird zuerst einmalig geladen (etwa {size} von huggingface.co)",
         "ask.know.model_maybe": "wird einmalig geladen (etwa {size}), falls es noch nicht auf diesem Computer ist",
         "ask.know.model_here": "schon auf diesem Computer; es wird nichts geladen",
@@ -1231,6 +1248,7 @@ TEXTS = {
         "ask.label.project_s_stance": "Haltung des Projekts",
         "ask.label.proposal": "Vorschlag",
         "ask.label.question": "Frage",
+        "ask.label.quote": "Zitat",
         "ask.label.recipe": "Rezept",
         "ask.label.recipe_options": "Optionen des Rezepts",
         "ask.label.recipe_reference": "Referenz des Rezepts",
@@ -1240,6 +1258,7 @@ TEXTS = {
         "ask.label.runtime": "Laufzeit",
         "ask.label.runtime_block": "Laufzeit-Block",
         "ask.label.sandbox": "Sandbox",
+        "ask.label.sentence": "Satz",
         "ask.label.server": "Server",
         "ask.label.server_runs_as": "Server läuft als",
         "ask.label.signed_with": "Signiert mit",
@@ -1260,6 +1279,7 @@ TEXTS = {
         "ask.label.undo": "Rückgängig",
         "ask.label.untested": "Ungetestet",
         "ask.label.upstream_commit": "Upstream-Commit",
+        "ask.label.value": "Wert",
         "ask.label.vendor_software": "Software des Herstellers",
         "ask.label.warning": "Warnung",
         "ask.label.weights": "Gewichte",

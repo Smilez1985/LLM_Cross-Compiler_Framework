@@ -29,7 +29,7 @@ from orchestrator.rag.errors import EmbeddingModelNotCached, KnowledgeBaseError
 from orchestrator.schemas.knowledge_kinds import SourceKind, Trust
 from orchestrator.tools.output import ToolOutput, Untrusted, UntrustedText, count, fact
 from orchestrator.tools.policy import Decision, ToolTier
-from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec
+from orchestrator.tools.registry import ResourceSpec, ToolContext, ToolError, ToolRegistry, ToolSpec, UnknownTool
 from orchestrator.tools.spec import CallFacts, Fact, FieldMeta, ToolLimits
 from orchestrator.utils.said import Number, say
 
@@ -165,6 +165,7 @@ class VariantFactOut(BaseModel):
     words: Annotated[str, Untrusted(200)] = Field("", description="The board, version or reason as the page writes it")
     address: Annotated[str, Untrusted(500)]
     origin: str = ""
+    taken: str = Field("", description="An issue or pull request: its state and the day it was read")
     scope: str = Field("", description="applies_to only: board, chip, kernel, distribution, version or other")
 
 
@@ -177,6 +178,7 @@ class VariantOut(BaseModel):
     confirmed_by: Optional[Literal["person", "ditto"]] = None
     independent_sources: int = 0
     evidence: List[Annotated[str, Untrusted(500)]] = Field(default_factory=list)
+    states: Dict[str, str] = Field(default_factory=dict, description="As the entry's")
     reason: Optional[VariantFactOut] = Field(None, description="Why it differs; none: nobody found the reason yet")
     applies_to: List[VariantFactOut] = Field(default_factory=list)
     state: Literal["unknown", "works", "broken"] = "unknown"
@@ -187,12 +189,13 @@ def variant_out(claim: Any) -> VariantOut:
     """A variant of the archive as a tool shows it."""
     def shown(fact: Any) -> Optional[VariantFactOut]:
         return None if fact is None else VariantFactOut(sentence=fact.text, words=fact.words, address=fact.address,
-                                                        origin=fact.origin, scope=getattr(fact, "scope", ""))
+                                                        origin=fact.origin, taken=fact.taken,
+                                                        scope=getattr(fact, "scope", ""))
     applies = [out for out in (shown(f) for f in claim.applies_to) if out is not None]
     return VariantOut(value_type=claim.value_type, value=claim.value, text=claim.text, status=claim.status,
                       confirmed_by=claim.confirmed_by, independent_sources=claim.independent_sources,
-                      evidence=list(claim.evidence), reason=shown(claim.reason), applies_to=applies,
-                      state=claim.state, state_fact=shown(claim.state_fact))
+                      evidence=list(claim.evidence), states=dict(claim.states), reason=shown(claim.reason),
+                      applies_to=applies, state=claim.state, state_fact=shown(claim.state_fact))
 
 
 class ArchiveHit(BaseModel):
@@ -221,6 +224,9 @@ class ArchiveHit(BaseModel):
     origins: Dict[str, str] = Field(
         default_factory=dict, description="Where each evidence item comes from: vendor (the key's manufacturer), "
                                           "repository, issue, pull_request, forum, other, build or test")
+    states: Dict[str, str] = Field(
+        default_factory=dict, description="Evidence that is an issue or a pull request: its state (open, closed or "
+                                          "merged) and the day it was read, e.g. 'merged 2026-12-31'")
     manufacturer: str = Field("", description="The manufacturer whose own source states the value; the manufacturer "
                                               "is the one source of truth, other values are deviations")
 
@@ -234,7 +240,9 @@ class ProposeClaimIn(BaseModel):
     value: str = Field(min_length=1, max_length=200, description="The value as the page writes it")
     sentence: str = Field(min_length=1, max_length=600, description="One plain sentence that states the claim")
     address: str = Field(min_length=9, max_length=500,
-                         description="The https address of a page already in the knowledge base")
+                         description="The https address of a page already in the knowledge base, or of an issue or "
+                                     "pull request on github.com of a project the framework uses (or of a fork of "
+                                     "one): the framework reads that one in by itself")
     quote: str = Field(min_length=20, max_length=400,
                        description="Words copied exactly from that page that contain the value (or the words)")
     about: Literal["value", "reason", "applies_to", "state"] = Field(
@@ -350,6 +358,8 @@ class SourceOut(BaseModel):
     topic: str = ""
     target: str = ""
     ingested_at: str = ""
+    state: str = Field(default="", description="An issue or pull request from GitHub: open, closed or merged when it "
+                                               "was read (ingested_at)")
     chunks: int
     licence: str = Field(default="", pattern=r"^[A-Za-z0-9.+-]{0,40}$",
                          description="The licence the page names (an SPDX-like id such as CC-BY-4.0 or MIT); 'other' "
@@ -431,7 +441,8 @@ def _source_out(entry: Dict[str, Any], packs: Dict[str, str]) -> SourceOut:
                      kind=entry["kind"], trust=trust_of(entry["kind"], entry.get("origin_pack", ""), packs),
                      root=entry.get("root", ""), topic=_name(entry.get("topic")),
                      target=_name(entry.get("target")), ingested_at=entry.get("ingested_at", ""),
-                     chunks=int(entry.get("chunks", 0)), licence=entry.get("licence", ""),
+                     state=entry.get("upstream_state", ""), chunks=int(entry.get("chunks", 0)),
+                     licence=entry.get("licence", ""),
                      licence_state=entry.get("licence_state", ""),
                      pack_share=entry.get("pack_share", "link_and_facts"))
 
@@ -515,37 +526,137 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                            evidence=list(h.entry.evidence), score=h.score, value=h.entry.value,
                            competing_values=[c.value for c in h.entry.competing],
                            variants=[variant_out(c) for c in h.entry.competing], origins=dict(h.entry.origins),
+                           states=dict(h.entry.states),
                            manufacturer=h.entry.manufacturer) for h in hits[:inp.limit]]
 
-    def propose_archive_claim(inp: ProposeClaimIn) -> ProposeClaimOut:
+    def github_decision(ctx: ToolContext) -> Decision:
+        """What the person allows this caller for reading GitHub: the setting of search_upstream."""
+        try:
+            return registry.decide(registry.get("search_upstream"), None, ctx)
+        except UnknownTool:
+            return Decision.DENY
+
+    def prepare_claim(inp: ProposeClaimIn, ctx: ToolContext) -> CallFacts:
+        """What the claim needs: for an issue or a pull request on github.com whether it is read from GitHub first
+        (Core/upstream_pages.need), which the person's setting for reading GitHub decides. A fork is no repository of
+        the manifest, so its name is shown to the person before it is sent."""
+        from orchestrator.Core import upstream_pages
+        from orchestrator.Core.archive_origins import github_item
+        from orchestrator.Core.github_upstream import API, manifest_repositories, read_secret
+        from orchestrator.tools.facts_catalog import with_blocker
+        from orchestrator.utils.locality import offline_mode
+        config = getattr(framework, "config", None)
+        proposed = "Ditto" if ctx.actor == "ditto" else say("ask.know.client")
+        facts = (Fact("Archive entry", inp.key, source=proposed), Fact("Value", inp.value, source=proposed),
+                 Fact("Sentence", inp.sentence, source=proposed), Fact("Source", inp.address, source=proposed),
+                 Fact("Quote", inp.quote, source=proposed))
+        item = github_item(inp.address) if inp.address.lower().startswith("https://") else None
+        reading: str = ""
+        if item is not None:
+            rag = knowledge_base()
+            try:
+                reading = upstream_pages.need(rag, item, inp.quote)
+            except KnowledgeBaseError as e:
+                raise unavailable(e) from e
+            decision = github_decision(ctx)
+            asked = decision != Decision.ALLOW or item.repository not in manifest_repositories()
+            offline, unread = offline_mode(config), upstream_pages.notice_unread(config)
+            if reading == "newer" and (asked or offline or unread):
+                reading = ""     # the stored page, with its state and its day, will do
+            if reading and decision == Decision.DENY:
+                raise ToolError("The issue or pull request is not in the knowledge base, and reading GitHub is "
+                                "switched off (the tool search_upstream).", code="needs_person",
+                                next="Only the person can enable search_upstream, in the tool permissions.")
+            if reading and offline:
+                raise with_blocker(ToolError("The issue or pull request is not in the knowledge base, and offline mode "
+                                             "is on.", code="not_supported",
+                                             next="Only the person can switch offline mode off."), "offline_mode")
+            if reading and unread:
+                raise with_blocker(ToolError(
+                    "The person has not read the one-time Deep Ingest notice yet, so nothing is taken in.",
+                    code="needs_person", next="Ask the person to read the notice (Deep Ingest shows it); only a "
+                                              "person can acknowledge it."), "ingest_notice_unread")
+        if not reading or item is None:
+            return CallFacts(consequence=say("ask.know.claims", who=proposed), facts=facts,
+                             bound={"address": inp.address, "read": ""})
+        token = say("ask.up.token" if read_secret(framework) else "ask.up.no_token")
+        return CallFacts(consequence=say("ask.know.takes_in", who=proposed, address=API, token=token,
+                                         repository=item.repository, number=item.number),
+                         facts=(Fact("Repository", item.repository), *facts),
+                         bound={"address": inp.address, "read": reading}, cap="ask" if asked else None)
+
+    def claim_page(inp: ProposeClaimIn, ctx: ToolContext, check: Any) -> str:
+        """The address the claim is checked at: the page itself, or, for an issue or a pull request, the page of the
+        knowledge base, read from GitHub first where the call was prepared so. A page the knowledge base does not hold
+        yet is stored only when the claim passes `check(pages, address)` on the text that was read ("" when it does,
+        else why not)."""
+        from orchestrator.Core import upstream_pages
+        from orchestrator.Core.archive_origins import github_item
+        from orchestrator.Core.github_upstream import UpstreamError, reader_for
+        from orchestrator.Core.rag_manager import local_models_only
+        from orchestrator.tools.tools_upstream import refused
+        bound = dict(ctx.facts.bound) if ctx.facts is not None else {}
+        if bound.get("address") != inp.address:
+            raise ToolError("The call is not bound to what the person was shown; nothing was stored.", code="failed",
+                            next="Call propose_archive_claim again through the framework's tool registry.")
+        item = github_item(inp.address) if inp.address.lower().startswith("https://") else None
+        if item is None:
+            return inp.address
+        rag = knowledge_base()
+        before = upstream_pages.stored(rag, item)
+        if bound.get("read"):
+            try:
+                page = upstream_pages.read(reader_for(framework), item)
+            except UpstreamError as e:
+                if before is None:
+                    raise refused(e) from None
+                return str(before["source"])     # GitHub does not answer now: the stored page, with its state and day
+            why = check(upstream_pages.Unstored(page), page.address)
+            if why and before is None:
+                raise claim_refused(why)
+            with local_models_only():     # a page that is stored already gets its newer state in any case
+                upstream_pages.store(rag, page)
+            return page.address
+        return str(before["source"]) if before is not None else inp.address
+
+    def claim_refused(why: Any) -> ToolError:
+        return ToolError(f"The claim was not stored: {why}.", code="invalid_value",
+                         next="Fix the claim (the exact words of the page, the value as it is written there) or take "
+                              "the page in with Deep Ingest first; never guess a quote.")
+
+    def propose_archive_claim(inp: ProposeClaimIn, ctx: ToolContext) -> ProposeClaimOut:
         """A claim about a page of the knowledge base, checked by the fixed rules of Core/archive_claims.py and, when
         they pass, offered to the archive as a web page's claim (never replacing an entry), or, with another `about`,
-        as a fact about a variant the archive keeps for the key (Core/archive_variants.py)."""
+        as a fact about a variant the archive keeps for the key (Core/archive_variants.py). An issue or a pull request
+        on github.com is read into the knowledge base first (Core/upstream_pages.py)."""
         from orchestrator.Core.archive_claims import ClaimOffer, check_claim, check_fact
         from orchestrator.Core.archive_variants import FactOffer
         from orchestrator.Core.ditto_archive import DittoArchive
         from orchestrator.Core.research_questions import variant_question
         rag = knowledge_base()
         archive = getattr(framework, "ditto_archive", None) or DittoArchive(lambda: rag, getattr(framework, "config", None))
+
+        def claim_at(pages: Any, address: str):
+            return check_claim(pages, archive.table, ClaimOffer(inp.key, inp.value_type, inp.value, inp.sentence,
+                                                                address, inp.quote))
+
+        def fact_at(pages: Any, address: str):
+            return check_fact(pages, FactOffer(inp.key, inp.value_type, inp.value, inp.about, inp.sentence, inp.words,
+                                               inp.quote, address, inp.scope or "", inp.state or ""))
         try:
             result = None
             if inp.about == "value":
-                claim, why = check_claim(rag, archive.table, ClaimOffer(inp.key, inp.value_type, inp.value,
-                                                                        inp.sentence, inp.address, inp.quote))
+                claim, why = claim_at(rag, claim_page(inp, ctx, lambda pages, address: claim_at(pages, address)[1]))
                 if claim is not None:
                     result = archive.record(claim)
             else:
-                found, why = check_fact(rag, FactOffer(inp.key, inp.value_type, inp.value, inp.about, inp.sentence,
-                                                       inp.words, inp.quote, inp.address, inp.scope or "",
-                                                       inp.state or ""))
+                found, why = fact_at(rag, claim_page(inp, ctx, lambda pages, address: fact_at(pages, address)[1]))
                 if found is not None:
                     result = archive.describe(found)
         except KnowledgeBaseError as e:
             raise unavailable(e) from e
         if result is None:
-            raise ToolError(f"The claim was not stored: {why}.", code="invalid_value",
-                            next="Fix the claim (the exact words of the page, the value as it is written there) or "
-                                 "take the page in with Deep Ingest first; never guess a quote.")
+            raise claim_refused(why)
         if result.outcome == "unavailable":
             raise ToolError(f"The archive is unavailable: {result.reason}", code="failed",
                             next="Tell the person; run_mojo_oracle shows what is wrong with the knowledge base.")
@@ -801,8 +912,11 @@ def register_knowledge_tools(registry: ToolRegistry, framework) -> ToolRegistry:
                  "a public web page); the framework sets the ground, and Ditto confirms only when enough independent "
                  "domains say the same and no page says otherwise. Another value of a key is kept as a variant; with "
                  "about reason, applies_to or state the same tool records why it differs, what it holds for and "
-                 "whether it still works, each from a quote. A refused claim is not stored and says why.",
+                 "whether it still works, each from a quote. An issue or pull request on GitHub of a project the "
+                 "framework uses, or of a fork of one, is read into the knowledge base first, as the person allows "
+                 "search_upstream; a fork is asked each time. A refused claim is not stored and says why.",
                  ToolTier.LOCAL_WRITE, ProposeClaimIn, ProposeClaimOut, propose_archive_claim,
+                 takes_context=True, open_world=True, prepare=prepare_claim,
                  default_decision=Decision.DENY,   # optional: off until the person enables it, then no question
                  fields={"key": FieldMeta(kind="value"), "value_type": FieldMeta(kind="choice",
                                                                                  choices=("text", "number", "version")),

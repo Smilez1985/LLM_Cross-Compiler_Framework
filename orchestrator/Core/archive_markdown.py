@@ -20,10 +20,11 @@ import re
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple, Union
 
+from orchestrator.Core.archive_origins import origin_words
 from orchestrator.Core.archive_variants import lines as variant_lines
-from orchestrator.schemas.archive import ArchiveEntry
+from orchestrator.schemas.archive import ArchiveEntry, CompetingClaim
 from orchestrator.utils.atomic import remove_tree
 from orchestrator.utils.said import say
 
@@ -67,8 +68,8 @@ def plain(text: object) -> str:
     return "\\" + line if _BLOCK_START.match(line) else line
 
 
-def _evidence(item: str, origins: Dict[str, str]) -> str:
-    origin = origins.get(item, "other").replace("_", " ")
+def _evidence(item: str, holder: Union[ArchiveEntry, CompetingClaim]) -> str:
+    origin = origin_words(holder.origins.get(item, ""), holder.states.get(item, ""))
     # an address is a public https address without <, >, quotes or spaces (schemas/archive.valid_evidence)
     shown = f"<{item}>" if item.startswith("https://") else f"`{item}`"
     return f"- {origin}: {shown}"
@@ -88,13 +89,13 @@ def _section(entry: ArchiveEntry) -> List[str]:
     lines.append(f"- Created {entry.created or '-'}; updated {entry.updated or '-'}")
     lines.append(f"- Id: `{entry.id}`")
     if entry.evidence:
-        lines += ["", "Evidence:", ""] + [_evidence(item, entry.origins) for item in entry.evidence]
+        lines += ["", "Evidence:", ""] + [_evidence(item, entry) for item in entry.evidence]
     for claim in entry.competing:
         status = claim.status + (f" by {claim.confirmed_by}" if claim.confirmed_by else "")
         lines += ["", f"Variant, kept apart: {plain(claim.value)} ({claim.independent_sources} independent "
                       f"source(s), {status}): {plain(claim.text)}", ""]
         lines += [f"- {plain(line)}" for line in variant_lines(claim)]
-        lines += [_evidence(item, claim.origins) for item in claim.evidence]
+        lines += [_evidence(item, claim) for item in claim.evidence]
     return lines + [""]
 
 

@@ -16,7 +16,8 @@ resource or prompt can: an AI client that wants to crawl (crawl_docs_site) is re
 is told those two places (MCP design 2.5, DESIGN round 1 item 1).
 """
 
-from typing import Optional, Tuple
+from pathlib import Path
+from typing import Any, Optional, Tuple
 
 from orchestrator.utils import notice_store
 from orchestrator.utils.notice_store import OneTimeNotice
@@ -42,6 +43,18 @@ class CrawlNotice(OneTimeNotice):
     TEXT_KEYS = TEXT_KEYS
     AGAIN = "Showing the Deep Ingest notice again"
     WRONG_VIA = "The Deep Ingest notice is acknowledged in the GUI or the CLI, not via {via!r}."
+
+
+def needed_for(config: Any) -> bool:
+    """Whether the person still has to read the notice before the framework takes a page in (also when that cannot be
+    told): `config` names the per-user state folder."""
+    path = getattr(config, "user_state_dir", None)
+    if not isinstance(path, (str, Path)):
+        return True
+    try:
+        return CrawlNotice(Path(path)).needed()
+    except OSError:
+        return True
 
 
 def acknowledge_and_audit(notice: CrawlNotice, via: str, audit=None) -> Optional[str]:

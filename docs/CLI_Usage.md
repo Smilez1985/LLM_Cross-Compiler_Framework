@@ -2671,7 +2671,7 @@ upstream ([below](#upstream-pr)).
 |---|---|
 | `search QUERY` | Issues and pull requests that match: `--repository` (without it the three repositories the manifest ranks first for the question; the output names them), `--state all\|open\|closed`, `--kind both\|issue\|pr`, `--limit N` (1 to 20, default 10), `--json`. The question goes through the privacy filter first; a question with a path of this computer or a secret is refused and sent nowhere. GitHub takes at most 256 characters with the repositories. |
 | `issue REPOSITORY NUMBER` | An issue's or a pull request's text and its first 30 comments. `--json`. |
-| `pull REPOSITORY NUMBER` | A pull request's changed files and its diff (cut after 100,000 bytes, and it says so). `--json`. |
+| `pull REPOSITORY NUMBER` | A pull request's changed files, its commits and its diff (cut after 100,000 bytes, and it says so). `--json`. |
 | `rules REPOSITORY` | The repository's contribution rules: `CONTRIBUTING.md` (in the root or in `.github/`), `AGENTS.md` and the pull-request template under its usual names; the ones missing are named. `--json`. |
 
 Without a token GitHub's limits for anonymous reads apply (10 searches a minute, 60 other reads an hour); a token raises

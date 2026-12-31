@@ -12,10 +12,20 @@ from orchestrator.gui.plain import one_line
 from orchestrator.utils.localization import ui_text
 
 
+def origin_text(origin: str, taken: str, lang: str) -> str:
+    """An origin in the window's language; an issue or a pull request with the state it had when it was read."""
+    name = ui_text(f"archive.origin.{origin or 'other'}", lang)
+    state, _, day = taken.partition(" ")
+    if not (state and day):
+        return name
+    return ui_text("archive.origin.taken", lang, origin=name, state=ui_text(f"archive.origin.state.{state}", lang),
+                   day=day)
+
+
 def fact_text(fact: Any, lang: str) -> str:
     """What a page says about a variant: its sentence, the page's origin and address."""
     return ui_text("archive.variant.fact", lang, text=one_line(fact.text), address=one_line(fact.address),
-                   origin=ui_text(f"archive.origin.{fact.origin or 'other'}", lang))
+                   origin=origin_text(fact.origin, fact.taken, lang))
 
 
 def about_lines(claim: Any, lang: str) -> List[str]:
@@ -43,4 +53,4 @@ def head_line(claim: Any, lang: str) -> str:
                    status=status)
 
 
-__all__ = ["about_lines", "fact_text", "head_line"]
+__all__ = ["about_lines", "fact_text", "head_line", "origin_text"]

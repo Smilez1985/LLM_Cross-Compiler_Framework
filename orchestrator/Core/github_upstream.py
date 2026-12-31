@@ -9,7 +9,9 @@ LLM layer; DESIGN round 135 and 136; research docs/recherche/GitHub_Access.md).
   characters, so a search names one repository, or, without one, the three hand-written catalogue entries the
   manifest's search ranks first for the question (the result names them).
 - `issue`: an issue's or a pull request's text and its first comments; `pull`: a pull request's changed files and its
-  diff, capped; `rules`: the repository's CONTRIBUTING, AGENTS and pull-request template files.
+  commits and its diff, capped; `rules`: the repository's CONTRIBUTING, AGENTS and pull-request template files.
+- `repository`: what GitHub says a repository is (its name now, private or not, the source of a fork's network). With it
+  Core/upstream_pages.py also reads one issue or pull request of a fork of such a repository, as a source of a claim.
 - The question goes through the privacy filter first (`web_search.prepare_query`: a path of this computer or a secret is
   refused). Every text that comes back is a stranger's and is returned as such, capped.
 - GitHub's limits are kept: a refusal at a limit (403 or 429 with `x-ratelimit-remaining: 0` or `retry-after`) stops
@@ -41,6 +43,8 @@ ISSUE_BODY_CAP = 8000
 COMMENT_CAP = 2000
 MAX_COMMENTS = 30
 MAX_FILES = 100
+MAX_COMMITS = 100
+COMMIT_CAP = 2000            # characters of a commit's message
 DIFF_CAP = 100_000           # bytes of a pull request's diff
 RULE_CAP = 20_000            # characters of one rules file
 READ_CAP = 4 * 1024 * 1024   # bytes read of one answer
@@ -188,6 +192,12 @@ class ChangedFile:
 
 
 @dataclass(frozen=True)
+class Commit:
+    sha: str
+    message: str
+
+
+@dataclass(frozen=True)
 class Pull:
     repository: str
     number: int
@@ -197,6 +207,17 @@ class Pull:
     files_total: int
     diff: str
     diff_cut: bool
+    commits: Tuple[Commit, ...] = ()
+    commits_total: int = 0
+
+
+@dataclass(frozen=True)
+class Repository:
+    """What GitHub says about a repository: its name now (a renamed one has another), whether it is private, and for a
+    fork the repository its whole network comes from ("" for any other)."""
+    name: str
+    private: bool
+    source: str
 
 
 @dataclass(frozen=True)
@@ -389,7 +410,17 @@ class GitHubReader:
                      _text((data.get("user") or {}).get("login")), _text(data.get("created_at")),
                      _cap(data.get("body"), ISSUE_BODY_CAP), total, tuple(comments), merged)
 
-    def pull(self, repository: str, number: int) -> Pull:
+    def repository(self, repository: str) -> Repository:
+        data = self._json("core", f"/repos/{repository}")
+        name = _text(data.get("full_name")) if isinstance(data, dict) else ""
+        if not _REPO.match(name):
+            raise UpstreamError(say("github.no_json"))
+        source = data.get("source") if data.get("fork") else None
+        return Repository(name, data.get("private") is not False,
+                          _text(source.get("full_name")) if isinstance(source, dict) else "")
+
+    def pull(self, repository: str, number: int, diff: bool = True) -> Pull:
+        """A pull request's changed files, its commits and, with `diff`, its diff."""
         head = self._json("core", f"/repos/{repository}/pulls/{int(number)}")
         if not isinstance(head, dict):
             raise UpstreamError(say("core.github.no_pull"))
@@ -397,12 +428,15 @@ class GitHubReader:
         files = tuple(ChangedFile(_cap(f.get("filename"), 300), _text(f.get("status")), int(f.get("additions") or 0),
                                   int(f.get("deletions") or 0)) for f in (raw if isinstance(raw, list) else [])
                       if isinstance(f, dict))
-        diff = self._call("core", "GET", f"/repos/{repository}/pulls/{int(number)}",
-                          accept="application/vnd.github.diff").body
-        cut = len(diff) > DIFF_CAP
+        raw = self._json("core", f"/repos/{repository}/pulls/{int(number)}/commits?per_page={MAX_COMMITS}")
+        commits = tuple(Commit(_text(c.get("sha"))[:40], _cap((c.get("commit") or {}).get("message"), COMMIT_CAP))
+                        for c in (raw if isinstance(raw, list) else []) if isinstance(c, dict))
+        body = self._call("core", "GET", f"/repos/{repository}/pulls/{int(number)}",
+                          accept="application/vnd.github.diff").body if diff else b""
         return Pull(repository, int(number), _cap(head.get("title"), 300), _text(head.get("state")), files,
                     int(head.get("changed_files") or len(files)),
-                    diff[:DIFF_CAP].decode("utf-8", "replace"), cut)
+                    body[:DIFF_CAP].decode("utf-8", "replace"), len(body) > DIFF_CAP, commits,
+                    int(head.get("commits") or len(commits)))
 
     def rules(self, repository: str) -> Rules:
         found, missing = [], []
@@ -463,7 +497,9 @@ def target(framework: Any, repository: str = "", question: str = "") -> Tuple[st
     return sent, repos
 
 
-__all__ = ["API", "Answer", "ChangedFile", "Comment", "GitHubReader", "Hit", "Issue", "ItemKind", "KINDS", "PR_SECRET",
-           "Pull", "READ_SECRET", "RULE_FILES", "Rules", "RuleFile", "STATES", "SearchResult", "UpstreamError",
+__all__ = ["API", "Answer", "ChangedFile", "Comment", "Commit", "GitHubReader", "Hit", "Issue", "ItemKind", "KINDS",
+           "PR_SECRET",
+           "Pull", "READ_SECRET", "RULE_FILES", "Repository", "Rules", "RuleFile", "STATES", "SearchResult",
+           "UpstreamError",
            "manifest_repositories", "prepare_question", "read_secret", "reader_for", "repositories_for", "resolve",
            "target"]

@@ -309,6 +309,8 @@ class DittoUpstreamWindow(QDialog):
         lines = [self._t("upstream.text.pull", number=pull.number, state=pull.state, title=pull.title,
                          files=pull.files_total)]
         lines += [f"  {f.status:9} +{f.additions} -{f.deletions}  {f.name}" for f in pull.files]
+        lines.append(self._t("upstream.text.commits", count=pull.commits_total))
+        lines += [f"  {c.sha[:12]}  {c.message.partition(chr(10))[0]}" for c in pull.commits]
         text = "\n".join(lines) + "\n\n" + pull.diff
         return text + ("\n\n" + self._t("upstream.text.cut") if pull.diff_cut else "")
 

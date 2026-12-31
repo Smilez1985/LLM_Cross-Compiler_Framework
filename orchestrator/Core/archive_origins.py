@@ -8,7 +8,7 @@ The framework gives every evidence item its origin, never Ditto:
 
 - ``vendor``: the manufacturer of the entry's key (see below), with everything it publishes there;
 - ``repository``: a code hosting site (GitHub, GitLab, Codeberg, ...);
-- ``issue`` and ``pull_request``: an issue or a pull request on github.com (its state comes with step 3c);
+- ``issue`` and ``pull_request``: an issue or a pull request on github.com (its state when it was read: `taken_states`);
 - ``forum``: a forum or community site;
 - ``other``: any other public page, a manufacturer's page about another subject among them;
 - ``build`` and ``test``: the label of a build or a test (a tool's result).
@@ -26,15 +26,14 @@ written, so a new row of the table applies to every stored entry.
 """
 
 import re
-from typing import Any, Callable, Dict, Iterable, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Literal, NamedTuple, Optional
 from urllib.parse import urlsplit
 
 from orchestrator.schemas.archive import SOURCE_ORIGINS as ORIGINS
 from orchestrator.utils import archive_sources
 
 PROJECT_KIND = "project"
-_ISSUE = re.compile(r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/issues/\d+(?:/|$)")
-_PULL = re.compile(r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pulls?/\d+(?:/|$)")
+_ITEM = re.compile(r"^/[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}/(issues|pulls?)/(\d{1,10})(?:/|$)")
 _NOT_WORD = re.compile(r"[^a-z0-9]+")
 
 
@@ -62,6 +61,37 @@ def github_repository(address: str) -> str:
     if len(segments) < 2:
         return ""
     return f"{segments[0]}/{re.sub(r'[.]git$', '', segments[1])}".lower()
+
+
+class GitHubItem(NamedTuple):
+    """An issue or a pull request on github.com, as an address names it."""
+    repository: str                 # owner/name in lower case
+    number: int
+    kind: Literal["issue", "pr"]    # what the address says; GitHub leads /issues/<n> to a pull request too
+
+
+def github_item(address: object) -> Optional[GitHubItem]:
+    """The issue or pull request an address on github.com names, one of its sub-pages or comments included."""
+    repository = github_repository(str(address or ""))
+    found = _ITEM.match(urlsplit(str(address)).path) if repository else None
+    if found is None:
+        return None
+    return GitHubItem(repository, int(found.group(2)), "issue" if found.group(1) == "issues" else "pr")
+
+
+def taken_states(sources: Iterable[Dict[str, Any]]) -> Dict[str, str]:
+    """address -> "<state> <day>" for every issue and pull request the knowledge base holds (its list of sources): the
+    state it had on the day it was read (Core/upstream_pages.py)."""
+    return {str(s.get("source")): f"{s['upstream_state']} {str(s.get('ingested_at') or '')[:10]}"
+            for s in sources if s.get("upstream_state")}
+
+
+def origin_words(origin: str, taken: str = "") -> str:
+    """An origin as an English line begins: its name, for an issue or a pull request that was read with
+    its state: "pull request, merged when read on 2026-12-31"."""
+    words = (origin or "other").replace("_", " ")
+    state, _, day = taken.partition(" ")
+    return f"{words}, {state} when read on {day}" if state and day else words
 
 
 def _project_repository(name: str, projects: Callable[[], List[Any]]) -> str:
@@ -121,12 +151,9 @@ class Origins:
             return "test"
         if self.manufacturer(text, key):
             return "vendor"
-        if github_repository(text):
-            path = urlsplit(text).path
-            if _ISSUE.match(path):
-                return "issue"
-            if _PULL.match(path):
-                return "pull_request"
+        item = github_item(text)
+        if item is not None:
+            return "issue" if item.kind == "issue" else "pull_request"
         from orchestrator.Core.web_search import origin_of
         # with an empty table: a manufacturer's page about another subject is a page like any other
         return origin_of(text, {})
@@ -140,4 +167,5 @@ class Origins:
         return any(self.manufacturer(item, key) for item in evidence)
 
 
-__all__ = ["ORIGINS", "Origins", "PROJECT_KIND", "github_repository", "key_parts"]
+__all__ = ["GitHubItem", "ORIGINS", "Origins", "PROJECT_KIND", "github_item", "github_repository", "key_parts",
+           "origin_words", "taken_states"]

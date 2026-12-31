@@ -127,6 +127,17 @@ COMPETING_MAX = 5                  # competing claims kept per key (phase 2, par
 SOURCE_ORIGINS = ("vendor", "repository", "issue", "pull_request", "forum", "other", "build", "test")
 
 
+# An issue or a pull request with the state it had on the day it was read (phase 2, part 3, step 3c)
+_TAKEN = re.compile(r"^(?:open|closed|merged) \d{4}-\d{2}-\d{2}$")
+
+
+def valid_states(value: Any) -> Dict[str, str]:
+    """The well-formed ones of the states kept per address ("merged 2026-12-31")."""
+    if not isinstance(value, dict):
+        return {}
+    return {a: s for a, s in value.items() if isinstance(a, str) and isinstance(s, str) and _TAKEN.match(s)}
+
+
 def _known_origins(value: Dict[str, str]) -> Dict[str, str]:
     if any(v not in SOURCE_ORIGINS for v in value.values()):
         raise ValueError(f"an origin is one of {', '.join(SOURCE_ORIGINS)}")
@@ -167,6 +178,7 @@ class VariantFact(BaseModel):
     quote: str = Field(min_length=QUOTE_MIN, max_length=QUOTE_MAX)
     address: str = Field(max_length=EVIDENCE_LENGTH)
     origin: str = ""
+    taken: str = Field(default="", pattern=r"^(?:(?:open|closed|merged) \d{4}-\d{2}-\d{2})?$")   # as `states` below
 
     @field_validator("address")
     @classmethod
@@ -201,6 +213,7 @@ class CompetingClaim(BaseModel):
     passages: Dict[str, str] = Field(default_factory=dict)
     independent_sources: int = 0
     origins: Dict[str, str] = Field(default_factory=dict)   # evidence address -> origin (phase 2, part 3)
+    states: Dict[str, str] = Field(default_factory=dict)    # an issue's or pull request's address -> "open 2026-12-31"
     reason: Optional[VariantFact] = None                    # why it differs; None: unknown (step 3b)
     applies_to: List[VariantScope] = Field(default_factory=list, max_length=APPLIES_MAX)
     state: Literal["unknown", "works", "broken"] = "unknown"
@@ -247,6 +260,7 @@ class ArchiveEntry(BaseModel):
     competing: List[CompetingClaim] = Field(default_factory=list, max_length=COMPETING_MAX)
     # phase 2, part 3: where each evidence item comes from, and whether the value is the manufacturer's of the key
     origins: Dict[str, str] = Field(default_factory=dict)
+    states: Dict[str, str] = Field(default_factory=dict)   # an issue or pull request: its state on the day it was read
     manufacturer: str = ""   # the manufacturer whose own source states the entry's value ("" when none does)
 
     @field_validator("origins")

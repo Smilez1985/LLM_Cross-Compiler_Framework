@@ -315,7 +315,9 @@ TOOL_FACTS: Dict[str, ToolFacts] = {
     # a pull request upstream: public, in the person's GitHub account; asked every call, never delegated
     "upstream_pull_request": ToolFacts(delegable="never",
                                        undo="the person deletes the branch or closes the pull request on GitHub"),
-    "propose_archive_claim": ToolFacts(delegable="not_needed", undo="the person deletes the entry in the archive window"),
+    # a stored page's claim needs no question; an issue or pull request is read from GitHub first (offline: not at all)
+    "propose_archive_claim": ToolFacts(_FS({"offline_mode", "ingest_notice_unread"}), delegable="not_needed",
+                                       undo="the person deletes the entry in the archive window"),
     # a correction of the knowledge base or the archive: the person decides each one in the framework's own window
     "propose_knowledge_correction": ToolFacts(delegable="never",
                                               undo="the person undoes it in the list of corrections"),

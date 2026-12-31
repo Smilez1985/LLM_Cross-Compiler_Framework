@@ -1351,11 +1351,12 @@ class TestCrawlsStayWithTheUser:
     def test_nothing_automated_acknowledges_the_notice(self):
         root, files = self.automation_files()
         offenders = []
-        for path in files + [root / "orchestrator/Core/crawl_jobs.py"]:
+        core = [root / "orchestrator/Core/crawl_jobs.py", root / "orchestrator/Core/upstream_pages.py"]
+        for path in files + core:
             for line, name in self.names_in(path):
                 if name in ("acknowledge", "CrawlNotice") or "crawl_notice" in name:
-                    if path.name == "crawl_jobs.py" and name != "acknowledge":
-                        continue   # it reads CrawlNotice.needed(); it never acknowledges
+                    if path in core and name not in ("acknowledge", "CrawlNotice"):
+                        continue   # they read whether it is needed; they never acknowledge
                     offenders.append(f"{path.relative_to(root)}:{line}: {name}")
         assert offenders == []
 

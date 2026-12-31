@@ -23,7 +23,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QDialog, QFileDialog, QHBoxLayout, QHeaderView,
                                QLineEdit, QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget)
 
-from orchestrator.gui.archive_variant_text import about_lines, head_line
+from orchestrator.gui.archive_variant_text import about_lines, head_line, origin_text
 from orchestrator.gui.plain import ask, button_text, one_line, plain_box, plain_label
 from orchestrator.gui.worker_relay import worker_relay
 from orchestrator.schemas.archive import LEVELS, SETTING, normalize_level
@@ -344,7 +344,9 @@ class DittoArchiveWindow(QDialog):
     def _evidence_line(self, entry: Any, item: str) -> str:
         """One evidence item with its origin (step 3a of the archive's part 3): "manufacturer: https://..."."""
         origin = entry.origins.get(item)
-        return f"{self._t(f'archive.origin.{origin}')}: {one_line(item)}" if origin else one_line(item)
+        if not origin:
+            return one_line(item)
+        return f"{origin_text(origin, entry.states.get(item, ''), self.lang)}: {one_line(item)}"
 
     def _variant_lines(self, claim: Any) -> List[str]:
         """A variant in full: its value and sources, why it differs, what it applies to and whether it works."""
