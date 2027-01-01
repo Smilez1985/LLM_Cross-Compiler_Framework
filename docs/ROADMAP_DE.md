@@ -36,7 +36,7 @@ Sprache und MCP auf dem Board. Die erste Hardware setzt die Prioritäten für di
 RK3566-Boards, NVIDIA-RTX-GPUs und der AMD Ryzen Z1 Extreme, unter Windows und Linux. Eine Rotationsstufe für
 RKLLM wartet auf eine Messung ([Recherche](recherche/Rotation_DE.md)).
 
-Die Reihenfolge der offenen Punkte (Maintainer, 2026-11-18, [Design](DESIGN_DE.md#decision-round-106)): zuerst der Schutz von Secrets (Platzhalter in Prompts, Freigabeprüfung für alles Geteilte; der gitleaks-Scanner entfällt, siehe das Entscheidungsprotokoll), dann Dittos Archiv Phase 2. Das Kneron-Target rückt nach hinten, weil es kein Board zum Testen gibt; die SoCs der Orange-Pi-Boards, für die CPU und für die NPU, kommen davor. Der Build-Dienst beginnt mit seiner Erkundung, die im Design steht; wann er gebaut wird, ist noch nicht entschieden.
+Die Reihenfolge der offenen Punkte (Maintainer, 2026-11-18, [Design](DESIGN_DE.md#decision-round-106)): zuerst der Schutz von Secrets (Platzhalter in Prompts, Freigabeprüfung für alles Geteilte; der gitleaks-Scanner entfällt, siehe das Entscheidungsprotokoll). Das Kneron-Target rückt nach hinten, weil es kein Board zum Testen gibt; die SoCs der Orange-Pi-Boards, für die CPU und für die NPU, kommen davor. Der Build-Dienst beginnt mit seiner Erkundung, die im Design steht; wann er gebaut wird, ist noch nicht entschieden.
 
 ### Aus 3.1.0 übernommen
 

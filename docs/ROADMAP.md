@@ -35,7 +35,7 @@ on the board. The first hardware sets the priorities for the device runtime: RK3
 AMD Ryzen Z1 Extreme, on Windows and Linux. A rotation stage for RKLLM waits for a measurement
 ([research](recherche/Rotation.md)).
 
-The order of the open items (maintainer, 2026-11-18, [design](DESIGN.md#decision-round-106)): first the protection of secrets (placeholders in prompts, a release check for everything that is shared; the gitleaks scanner is dropped, see the decision log), then Ditto's archive phase 2. The Kneron target moves back, because there is no board to test on; the SoCs of the Orange Pi boards, for the CPU and for the NPU, come before it. The build service starts with its recon, which is in the design; when it is built is not decided yet.
+The order of the open items (maintainer, 2026-11-18, [design](DESIGN.md#decision-round-106)): first the protection of secrets (placeholders in prompts, a release check for everything that is shared; the gitleaks scanner is dropped, see the decision log). The Kneron target moves back, because there is no board to test on; the SoCs of the Orange Pi boards, for the CPU and for the NPU, come before it. The build service starts with its recon, which is in the design; when it is built is not decided yet.
 
 ### Carried over from 3.1.0
 
