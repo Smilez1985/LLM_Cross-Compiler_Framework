@@ -331,6 +331,7 @@ class TestTheWindow:
         until = time.monotonic() + 20
         while shown.panel._fork_token is not None and time.monotonic() < until:
             shown.app.processEvents()
+            time.sleep(0.01)
         assert offered == ["8 tops"] and shown.panel._fork_token is None
 
     def test_the_fork_s_changes_are_shown_and_saved_only_by_the_person(self, shown, module, monkeypatch):  # noqa: F811

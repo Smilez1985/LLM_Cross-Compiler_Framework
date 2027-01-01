@@ -655,6 +655,7 @@ def test_show_window_opens_tabs_and_windows(fm, builder, qapp):
         deadline = time.monotonic() + 2
         while ("wizard", None) not in window.calls and time.monotonic() < deadline:
             qapp.processEvents()
+            time.sleep(0.01)
         assert ("wizard", None) in window.calls and ("chat",) in window.calls
         assert isinstance(surface.extra["invoker"], QObject)
     finally:

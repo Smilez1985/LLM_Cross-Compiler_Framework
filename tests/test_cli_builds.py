@@ -513,6 +513,7 @@ class TestBuilderTabCancel:
         deadline = time.monotonic() + 5
         while tab.btn_cancel.isEnabled() or tab._active_request is not None:
             QApplication.processEvents()
+            time.sleep(0.01)
             if time.monotonic() > deadline:
                 break
 

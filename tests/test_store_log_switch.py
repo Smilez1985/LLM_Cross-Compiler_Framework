@@ -6,7 +6,6 @@ where it is, and says so when only what waits on this disk could be read."""
 import json
 import logging
 import time
-from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
@@ -160,9 +159,10 @@ def test_the_window_says_when_the_log_cannot_be_read(person, qapp):
     person.service.down = True
     window = FrameworkLogWindow(log_switch.person_log(person.config), lang="en")
     try:
-        deadline = datetime.now().timestamp() + 20
-        while window.reading and datetime.now().timestamp() < deadline:
+        deadline = time.monotonic() + 20
+        while window.reading and time.monotonic() < deadline:
             qapp.processEvents()
+            time.sleep(0.01)
         assert "Only what still waits on this computer" in window.lbl_log_status.text()
     finally:
         window.close()
