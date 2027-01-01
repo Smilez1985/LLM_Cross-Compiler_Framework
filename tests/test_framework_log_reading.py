@@ -17,6 +17,7 @@ from click.testing import CliRunner
 from orchestrator.store_service.log_switch import PersonLog
 from orchestrator.utils import framework_log
 from orchestrator.utils.framework_log import FRAMEWORK_LOG
+from window_wait import wait_for_worker
 
 
 def entry(minutes_ago, level, logger, message, **extra):
@@ -112,21 +113,15 @@ def test_export_logs_of_the_logging_manager_exports_the_framework_log(log_folder
 # --- the window ------------------------------------------------------------------------------------------------
 def test_the_window_shows_the_entries_and_exports_the_choice(qapp, log_folder, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
-    import time
     from orchestrator.gui import log_window
     window = log_window.FrameworkLogWindow(PersonLog(log_folder, log_folder), lang="en")
     try:
-        deadline = time.monotonic() + 10
-        while window.reading and time.monotonic() < deadline:
-            qapp.processEvents()
-            time.sleep(0.01)
+        wait_for_worker(qapp, lambda: window.reading)
         assert "Booting" in window.txt_log_entries.toPlainText() and window.lbl_log_status.text() == "5 entries."
         window.cmb_log_level.setCurrentIndex(window.cmb_log_level.findData("error"))
         window.txt_log_part.setText("Build")
         window.refresh()
-        while window.reading and time.monotonic() < deadline:
-            qapp.processEvents()
-            time.sleep(0.01)
+        wait_for_worker(qapp, lambda: window.reading)
         assert [e["message"] for e in window.entries][0] == "it failed earlier" and len(window.entries) == 2
         target = tmp_path / "picked.json"
         monkeypatch.setattr(log_window, "choose_export_file", lambda *a: str(target))

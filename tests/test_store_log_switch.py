@@ -16,6 +16,7 @@ from orchestrator.store_service.marker import OWN, SERVICE, UNKNOWN, Where
 from orchestrator.utils import crash_report, framework_log
 from orchestrator.utils.framework_log import FRAMEWORK_LOG
 from tests.test_store_runs import Service
+from window_wait import wait_for_worker
 
 
 class Person:
@@ -159,10 +160,7 @@ def test_the_window_says_when_the_log_cannot_be_read(person, qapp):
     person.service.down = True
     window = FrameworkLogWindow(log_switch.person_log(person.config), lang="en")
     try:
-        deadline = time.monotonic() + 20
-        while window.reading and time.monotonic() < deadline:
-            qapp.processEvents()
-            time.sleep(0.01)
+        wait_for_worker(qapp, lambda: window.reading)
         assert "Only what still waits on this computer" in window.lbl_log_status.text()
     finally:
         window.close()

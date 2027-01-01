@@ -1,6 +1,7 @@
 """A test that waits for a window's worker lets the worker run: its loop pauses between two looks. A loop that only
 calls processEvents() keeps one core and the interpreter busy; on a loaded Windows computer the same window then took
-up to 4 seconds instead of a fraction of one, and once longer than the test's 20 seconds."""
+up to 4 seconds instead of a fraction of one. (A wait that runs out is a different matter: tests/window_wait.py names
+the threads then.)"""
 
 import ast
 from pathlib import Path
