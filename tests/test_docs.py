@@ -55,6 +55,8 @@ EXPECTED_PAIRS: List[Tuple[str, str]] = [
     ("docs/recherche/MCP_vs_ACP.md", "docs/recherche/MCP_vs_ACP_DE.md"),  # research: MCP, ACP and A2A side by side
     # research: Rockchip's NPU runtime, vision models and cameras for the board's vision engine
     ("docs/recherche/RKNN_Vision.md", "docs/recherche/RKNN_Vision_DE.md"),
+    # research: RKLLM 1.x and 2.x side by side (files, runtimes, toolkits, the board's driver)
+    ("docs/recherche/RKLLM_Versions.md", "docs/recherche/RKLLM_Versions_DE.md"),
     # research: rotation before quantization (QuaRot, SpinQuant) measured against importance-matrix GGUF types
     ("docs/recherche/Rotation.md", "docs/recherche/Rotation_DE.md"),
     # research: reading an account's balance over each provider's API, and the ECB's rates (pilot step 3d)

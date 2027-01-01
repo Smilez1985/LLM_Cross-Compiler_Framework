@@ -6456,7 +6456,7 @@ What it showed beyond the table:
   with all eight, and owners of CIX P1 boards pin it to the fast cores too. The probe already has the cores with their
   clock (`CPU_CLUSTERS`); nothing uses it. This concerns every board with two kinds of cores, the RK3588 and RK3576 too.
 - **RKLLM 2.0.0** brings 4-bit weights on the RK3588 and an open context length, and its runtime loads no model made with
-  a 1.x toolkit. So toolkit, runtime and the check between them have to move together.
+  a 1.x toolkit. How both are supported: [RKLLM 1.x and 2.x](#decision-round-175).
 - **The GPU of the CIX P1 can beat its CPU, but not with the free driver.** With CIX's own driver and changes to
   llama.cpp's Vulkan shaders a 35B mixture-of-experts model ran 43 percent faster on the prompt and 15 percent
   faster in generation than on the eight Cortex-A720; the free driver gave 0.7 tokens per second on a 4B model. At least
@@ -6467,13 +6467,35 @@ What it showed beyond the table:
 
 Settled under the maintainer's mandate, in this order: first the missing boards in the two existing targets (names, then
 the A733, T527, RK3399 and H6 as rows of data), then the thread count on boards with two kinds of cores, measured and not
-assumed, then RKLLM 2.0.0. The Orange Pi 6 goes through the module wizard as decided and waits for its next probe.
+assumed, then RKLLM 2.0.0 beside 1.x. The Orange Pi 6 goes through the module wizard as decided and waits for its next probe.
 Converters for the Vivante and the Zhouyi NPU come after that, for vision and speech only, since neither runs language
 models today. RISC-V, HiSilicon and Ascend stay out until somebody asks for them.
 
 Sources: Orange Pi's `orangepi-build` and `linux-orangepi`; Armbian's `build`; Radxa's documentation (Cubie A7A and A5E
 NPU pages, Orion O6 NPU environment); `airockchip/rknn-llm` (README, CHANGELOG); `matsta10/orion-o6n-linux`;
 `visorcraft/orange-pi-6-plus-npu`; InsiderLLM's Cubie A7A measurements of 2026-12-30.
+
+Now in: [Targets, hardware and templates](#targets-hardware-and-templates)
+
+### Round 175
+
+<a id="decision-round-175"></a>
+Decided by the maintainer on 2027-01-01: llmcf supports RKLLM 1.x and 2.x side by side, because the runtime of 2.0.0 loads
+no model made with a 1.x toolkit. The facts are in the [research](recherche/RKLLM_Versions.md).
+
+Settled under the maintainer's mandate:
+
+- Two versions are kept, the newest of each line: 1.3.1 and 2.0.0. A new build uses 2.0.0 unless the person picks 1.x.
+- The types a SoC offers follow the version: `w4a8` and `w4a16` on the RK3588 only with 2.x. The context length belongs
+  to the build in 1.x and to the start of the model in 2.x.
+- The version of a `.rkllm` file is read from its first eight bytes (3: 1.x, 4: 2.x), for own builds and for files of
+  others. An unknown number is reported as unknown.
+- A model goes to the board only with the runtime of its version, each in a folder and a process of its own. The
+  system's `librkllmrt.so` is never replaced.
+- Below NPU driver 0.9.8, which both manuals ask for, there is a warning. A stop comes only after a test on a board.
+
+In this order: the build, the recognition and checks, then the runtimes on the board. Running a `.rkllm` model as an
+engine of the board, with sign-in like the others, is a step of its own, because Rockchip's server has none.
 
 Now in: [Targets, hardware and templates](#targets-hardware-and-templates)
 
