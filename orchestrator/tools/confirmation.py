@@ -25,7 +25,7 @@ from orchestrator.utils.said import Said, in_language
 
 # Shown first in a confirmation, because they decide what a call touches.
 PRIORITY_FIELDS = ("model", "dataset_path", "use_gpu", "target", "format", "board", "quantization",
-                   "request_id", "approve")
+                   "toolkit", "request_id", "approve")
 MAX_ELICITATION = 4000   # an MCP form elicitation (what clients show without cutting)
 MAX_FRAMEWORK = 16000    # the framework's own windows: Ditto's GUI dialog, the CLI prompt (with a pager)
 MAX_DESCRIPTION = MAX_ELICITATION

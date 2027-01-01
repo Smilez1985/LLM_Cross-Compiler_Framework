@@ -9,8 +9,9 @@ start_recipe_build share it instead of each knowing it.
   options).
 - The format version: a recipe that names a level is written as format 2; one without stays format 1, byte for byte as
   before, so older llmcf versions still read it. A recipe with per-tensor types (options.tensor_types, the large
-  models: Core/tensor_types.py) is format 3, whatever its level. This version reads formats 1 to 3; a later format is
-  refused with a sentence naming the llmcf version it needs (FORMAT_NEEDS).
+  models: Core/tensor_types.py) is format 3, whatever its level, and one that names the line of its format's toolkit
+  (options.toolkit) is format 4. This version reads formats 1 to 4; a later format is refused with a sentence naming
+  the llmcf version it needs (FORMAT_NEEDS).
 - In the build: the level is a variable like the others. The person's choice wins, else the recipe's level, else the
   board profile's level as for any build (board_profiles.optimization_for). The recipe's value of the variable is what
   a build that leaves it takes (the recipe's level, else the board profile's), so a level that differs from it is a
@@ -35,10 +36,12 @@ FORMAT_NEEDS: Dict[int, str] = {
     1: "",        # any framework version that builds recipes
     2: "3.4.0",   # options.optimization
     3: "3.4.0",   # options.tensor_types (the per-tensor types of the large models)
+    4: "3.4.0",   # options.toolkit (the line of the format's toolkit, e.g. RKLLM 1.x)
 }
 FORMAT_WITHOUT_LEVEL = 1
 FORMAT_WITH_LEVEL = 2
 FORMAT_WITH_TENSOR_TYPES = 3
+FORMAT_WITH_TOOLKIT = 4
 READS = tuple(sorted(FORMAT_NEEDS))
 
 # Where the level came from (resolve): the person, the recipe, the board profile.
@@ -77,21 +80,26 @@ def check_raw(data: Any) -> None:
         check_format(data.get("schema_version"))
 
 
-def format_for(level: Optional[str], tensor_types: Any = None) -> int:
-    """The format a recipe is written in: 3 with per-tensor types, else 2 when it names a level, else 1 (readable by
-    older versions)."""
+def format_for(level: Optional[str], tensor_types: Any = None, toolkit: Optional[str] = None) -> int:
+    """The format a recipe is written in: 4 with a toolkit line, else 3 with per-tensor types, else 2 when it names a
+    level, else 1 (readable by older versions)."""
+    if toolkit:
+        return FORMAT_WITH_TOOLKIT
     if tensor_types:
         return FORMAT_WITH_TENSOR_TYPES
     return FORMAT_WITH_LEVEL if level else FORMAT_WITHOUT_LEVEL
 
 
-def check_level_format(version: int, level: Optional[str], tensor_types: Any = None) -> None:
-    """A format-1 recipe cannot name a level and only a format-3 recipe has per-tensor types: older versions refuse
-    the fields, so such a file is no valid recipe."""
+def check_level_format(version: int, level: Optional[str], tensor_types: Any = None,
+                       toolkit: Optional[str] = None) -> None:
+    """A format-1 recipe cannot name a level, per-tensor types need format 3 and a toolkit line format 4: older
+    versions refuse the fields, so such a file is no valid recipe."""
     if level and version < FORMAT_WITH_LEVEL:
         raise RecipeFormatError(say("svc.recipe_format.level", needed=FORMAT_WITH_LEVEL, format=version))
     if tensor_types and version < FORMAT_WITH_TENSOR_TYPES:
         raise RecipeFormatError(say("svc.recipe_format.types", needed=FORMAT_WITH_TENSOR_TYPES, format=version))
+    if toolkit and version < FORMAT_WITH_TOOLKIT:
+        raise RecipeFormatError(say("svc.recipe_format.toolkit", needed=FORMAT_WITH_TOOLKIT, format=version))
 
 
 def normalize(level: Any) -> Optional[str]:
@@ -156,7 +164,8 @@ def read(data: Any):
     from orchestrator.schemas.recipes import Recipe
     check_raw(data)
     recipe = Recipe.model_validate(data)
-    check_level_format(recipe.schema_version, recipe.options.optimization, recipe.options.tensor_types)
+    check_level_format(recipe.schema_version, recipe.options.optimization, recipe.options.tensor_types,
+                       recipe.options.toolkit)
     if recipe.options.tensor_types:   # the per-tensor types checked as a build checks them
         from orchestrator.Core.tensor_types import TensorTypeError, normalize
         try:
@@ -172,11 +181,11 @@ def from_build_info(info: Mapping[str, Any], **kwargs: Any):
     from orchestrator.schemas.recipes import Recipe
     recipe = Recipe.from_build_info(dict(info), **kwargs)
     level = level_from_build_info(info)
-    entries = recipe.options.tensor_types
-    if not level and not entries:
+    entries, line = recipe.options.tensor_types, recipe.options.toolkit
+    if not level and not entries and not line:
         return recipe
     data = recipe.model_dump(mode="json", exclude_none=True)
-    data["schema_version"] = format_for(level, entries)
+    data["schema_version"] = format_for(level, entries, line)
     if level:
         data["options"] = {**data.get("options", {}), VARIABLE: level}
     return read(data)
@@ -186,7 +195,7 @@ def canonical(data: Dict[str, Any]) -> Dict[str, Any]:
     """A recipe's JSON dump without the format-2 field when it is empty, so the digest of a format-1 recipe stays what
     it was before the field existed (BuildService.recipe_digest)."""
     options = data.get("options")
-    empty = [k for k in (VARIABLE, "tensor_types") if isinstance(options, dict) and k in options
+    empty = [k for k in (VARIABLE, "tensor_types", "toolkit") if isinstance(options, dict) and k in options
              and options.get(k) is None]
     # a field of a later format left empty: the digest of an earlier recipe stays what it was
     if empty and isinstance(options, dict):
@@ -194,7 +203,8 @@ def canonical(data: Dict[str, Any]) -> Dict[str, Any]:
     return data
 
 
-__all__ = ["BOARDS", "FORMAT_NEEDS", "FORMAT_WITHOUT_LEVEL", "FORMAT_WITH_LEVEL", "FORMAT_WITH_TENSOR_TYPES", "READS",
+__all__ = ["BOARDS", "FORMAT_NEEDS", "FORMAT_WITHOUT_LEVEL", "FORMAT_WITH_LEVEL", "FORMAT_WITH_TENSOR_TYPES",
+           "FORMAT_WITH_TOOLKIT", "READS",
            "RECIPES",
            "RecipeFormatError", "VARIABLE", "YOURS", "canonical", "changed", "check_format", "check_level_format",
            "check_raw", "describe", "format_for", "format_sentence", "from_build_info", "level_from_build_info",

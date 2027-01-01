@@ -568,6 +568,12 @@ class BuilderTab(QWidget):
         self.format_combo.setObjectName("combo_builder_format")
         for label, value in BUILD_FORMATS:
             self.format_combo.addItem(label, value)
+        # The version line of the format's toolkit, a row of its own only for a format with more than one (RKLLM)
+        self.toolkit_combo = QComboBox()
+        self.toolkit_combo.setObjectName("combo_builder_toolkit")
+        self.toolkit_combo.setToolTip(plain_tooltip(ui_text("builder.toolkit.tip")))
+        self.toolkit_combo.setAccessibleName(ui_text("gui.field.toolkit"))
+        self.toolkit_combo.currentIndexChanged.connect(self._update_quant_options)
         self.quant_combo = QComboBox()
         self.quant_combo.setObjectName("combo_builder_quantization")
         self.quant_combo.setEditable(True)
@@ -685,6 +691,8 @@ class BuilderTab(QWidget):
         build_layout.addRow(self.lbl_format, self.format_combo)
         build_layout.addRow(ui_text("builder.board"), self.board_combo)
         build_layout.addRow("", self.lbl_board_profile)
+        self._build_form = build_layout
+        build_layout.addRow(ui_text("builder.toolkit"), self.toolkit_combo)
         build_layout.addRow(self.lbl_quant, self.quant_combo)
         build_layout.addRow("", self.lbl_memory_estimate)
         build_layout.addRow(ui_text("builder.optimization"), self.opt_combo)
@@ -697,9 +705,11 @@ class BuilderTab(QWidget):
         # Formats, boards and quantizations follow the selected target's declared capabilities.
         self.target_combo.currentIndexChanged.connect(self._apply_target_capabilities)
         self._apply_target_capabilities()
+        self._show_toolkit_row()
         build_layout.addRow("", self.chk_gpu)
-        for signal in (self.quant_combo.currentTextChanged, self.board_combo.currentIndexChanged,
-                       self.format_combo.currentIndexChanged, self.target_combo.currentIndexChanged,
+        for signal in (self.quant_combo.currentTextChanged, self.toolkit_combo.currentIndexChanged,
+                       self.board_combo.currentIndexChanged, self.format_combo.currentIndexChanged,
+                       self.target_combo.currentIndexChanged,
                        self.model_input.currentTextChanged):
             signal.connect(self._schedule_memory_estimate)
         
@@ -1256,11 +1266,39 @@ class BuilderTab(QWidget):
             if idx >= 0:
                 self.opt_combo.setCurrentIndex(idx)
 
+    def _selected_toolkit(self):
+        """The chosen line of the format's toolkit ("1.x"), None for a format without a choice."""
+        return self.toolkit_combo.currentData()
+
+    def _show_toolkit_row(self):
+        if hasattr(self, "_build_form"):
+            self._build_form.setRowVisible(self.toolkit_combo, self.toolkit_combo.count() > 0)
+
+    def _update_toolkits(self, cap):
+        """The versions of the format's toolkit a build can choose, the default one first; a chosen line stays while
+        the format offers it."""
+        sdk = cap.sdk if cap is not None and cap.toolkits() else None
+        items = [(ui_text("builder.toolkit.item", line=line, name=sdk.toolkit, version=version), line)
+                 for line, version in zip(sdk.lines(), sdk.versions())] if sdk is not None else []
+        combo = self.toolkit_combo
+        if items == [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())]:
+            return
+        current = combo.currentData()
+        combo.blockSignals(True)
+        combo.clear()
+        for label, line in items:
+            combo.addItem(label, line)
+        if items:
+            combo.setCurrentIndex(max(0, combo.findData(current)))
+        combo.blockSignals(False)
+        self._show_toolkit_row()
+
     def _update_quant_options(self):
         current = self.quant_combo.currentText().strip()
         caps = self._capabilities()
         cap = caps.formats.get(self.format_combo.currentData()) if caps else None
-        board = self._selected_board()
+        self._update_toolkits(cap)
+        board, toolkit = self._selected_board(), self._selected_toolkit()
         from orchestrator.Core.board_profiles import ordered_quantizations, profile_for
         data = self._board_data() if cap else None
         profile = profile_for(data, board)
@@ -1268,8 +1306,8 @@ class BuilderTab(QWidget):
         self.quant_combo.clear()
         if cap:
             # the board profile's recommended types first (round 23 item 10), then the rest the board accepts
-            self.quant_combo.addItems(ordered_quantizations(cap.quantizations_for(board), profile))
-            default = cap.default_for(board)
+            self.quant_combo.addItems(ordered_quantizations(cap.quantizations_for(board, toolkit), profile))
+            default = cap.default_for(board, toolkit)
         else:
             self.quant_combo.addItems(QUANT_SUGGESTIONS.get(self.format_combo.currentData(), []))
             default = None
@@ -1336,7 +1374,7 @@ class BuilderTab(QWidget):
         caps = self._capabilities()
         if caps and quant:
             try:
-                quant = caps.normalize(fmt, self._selected_board(), quant)[2]
+                quant = caps.normalize(fmt, self._selected_board(), quant, self._selected_toolkit())[2]
             except Exception:  # noqa: BLE001 - a type the target does not know: as typed
                 pass
         config = getattr(self.framework, "config", None) if self.framework else None
@@ -1535,6 +1573,8 @@ class BuilderTab(QWidget):
             found = combo.findData(value) if value else -1
             if found >= 0:
                 combo.setCurrentIndex(found)
+        if self.toolkit_combo.count():   # the recipe's line, else the default one (which the recipe builds with)
+            self.toolkit_combo.setCurrentIndex(max(0, self.toolkit_combo.findData(recipe.options.toolkit)))
         if recipe.quantization:
             self.quant_combo.setCurrentText(recipe.quantization)
             self._quant_user_set = True
@@ -1545,6 +1585,8 @@ class BuilderTab(QWidget):
         from orchestrator.Core.recipe_optimization import level_of
         level = level_of(recipe)
         chosen = ["model", "target", "format", "board", "quantization", "imatrix"]
+        if self._selected_toolkit():
+            chosen.append("toolkit")
         if level:
             found = self.opt_combo.findText(level.upper())
             if found >= 0:
@@ -1647,7 +1689,8 @@ class BuilderTab(QWidget):
         board = self._selected_board()
         options = {}
         for fid, cap in caps.formats.items():
-            options[fid] = cap.quantizations_for(board if board in caps.boards_for(fid) else None)
+            line = self._selected_toolkit() if fid == self.format_combo.currentData() else None
+            options[fid] = cap.quantizations_for(board if board in caps.boards_for(fid) else None, line)
         return options
 
     def _on_ai_finished(self, success, config, msg):
@@ -1688,7 +1731,7 @@ class BuilderTab(QWidget):
         fmt = self.format_combo.currentData()
         caps = self._capabilities()
         if caps:
-            _, board, quant = caps.normalize(fmt, board, quant)
+            _, board, quant = caps.normalize(fmt, board, quant, self._selected_toolkit())
         model = self.model_input.currentText().strip()
         target = self.target_combo.currentData()
         key = (model, target, fmt, board, quant)
@@ -1699,7 +1742,7 @@ class BuilderTab(QWidget):
             request = service.validate(service.request_in(
                 model=model, target=target, format=fmt, board=board, quantization=quant,
                 use_imatrix=self.chk_imatrix.isChecked(), probe=self._board_probe_id(target),
-                tensor_types=self._tensor_types() or None), local_paths=True)
+                tensor_types=self._tensor_types() or None, toolkit=self._selected_toolkit()), local_paths=True)
         except Exception:  # noqa: BLE001 - a form the service refuses: no estimate (Start says why)
             return key, None
         return key, request
@@ -1806,13 +1849,14 @@ class BuilderTab(QWidget):
 
         # Check the request against the target's capabilities before starting a long build, and submit
         # exactly the values that were checked (an empty field means the board's default type).
-        board = self._selected_board()
+        board, toolkit = self._selected_board(), self._selected_toolkit()
         quant = self.quant_combo.currentText().strip() or None
         caps = self._capabilities()
         if caps:
-            _, board, quant = caps.normalize(self.format_combo.currentData(), board, quant)
+            _, board, quant = caps.normalize(self.format_combo.currentData(), board, quant, toolkit)
             problems = caps.check_request(self.format_combo.currentData(), board, quant,
-                                          dataset=bool(self.dataset_path), imatrix=self.chk_imatrix.isChecked())
+                                          dataset=bool(self.dataset_path), imatrix=self.chk_imatrix.isChecked(),
+                                          toolkit=toolkit)
             if problems:
                 QMessageBox.warning(self, ui_text("builder.settings"), "\n".join(problems))
                 return
@@ -1837,7 +1881,8 @@ class BuilderTab(QWidget):
                   "dataset": self.dataset_path, "recipe": recipe, "output_dir": output_dir,
                   "use_gpu": self.chk_gpu.isChecked(), "use_imatrix": self.chk_imatrix.isChecked(),
                   "priority": self._priority(), "probe": self._board_probe_id(self.target_combo.currentData()),
-                  "imatrix_file": self._imatrix_file(), "tensor_types": self._tensor_types() or None}
+                  "imatrix_file": self._imatrix_file(), "tensor_types": self._tensor_types() or None,
+                  "toolkit": toolkit}
         if not self._model_on_this_computer(values):
             return
         found, lookup = self._earlier_builds(values)
@@ -1899,7 +1944,7 @@ class BuilderTab(QWidget):
         check = getattr(service, "preflight_for", None)   # a stand-in service without it: start_build checks
         try:
             preflight = check(values["target"], values["target_fmt"].value, values["board"], values.get("probe"),
-                              values["use_gpu"]) if callable(check) else None
+                              values["use_gpu"], toolkit=values.get("toolkit")) if callable(check) else None
         except BuildServiceError as e:
             self._set_state("fail")
             self._log(ui_text("builder.not_started", reason=error_text(e)))
@@ -1985,7 +2030,8 @@ class BuilderTab(QWidget):
         try:
             result = service.preflight_for(target, self.format_combo.currentData(), self._selected_board(),
                                            self._board_probe_id(target), self.chk_gpu.isChecked(),
-                                           quantization=self.quant_combo.currentText().strip() or None)
+                                           quantization=self.quant_combo.currentText().strip() or None,
+                                           toolkit=self._selected_toolkit())
         except BuildServiceError as e:
             plain_box(self, "warning", ui_text("bld.preflight.title"),
                       problems_text(e))
@@ -2041,12 +2087,14 @@ class BuilderTab(QWidget):
         (each with the recipe's value)."""
         pins = getattr(service, "recipe_pins", None)
         fmt, board, quant = pins(recipe) if callable(pins) else (recipe.format, recipe.board, recipe.quantization)
+        toolkit_of = getattr(service, "recipe_toolkit", None)
         same = lambda a, b: str(a or "").casefold() == str(b or "").casefold()  # noqa: E731
         word = lambda name: ui_text(f"builder.word.{name}")  # noqa: E731
         changes = [ui_text("builder.recipe.change", name=ui_text(f"builder.recipe.change.{name}"),
                            now=now or word("default"), pin=pin or word("default")) for name, now, pin in (
             ("model", values["model"], recipe.model.repo), ("format", values["target_fmt"].value, fmt),
             ("board", values["board"], board), ("quantization", values["quant"], quant),
+            ("toolkit", values.get("toolkit"), toolkit_of(recipe) if callable(toolkit_of) else recipe.options.toolkit),
             ("imatrix", word("yes" if values["use_imatrix"] else "no"),
              word("yes" if recipe.options.use_imatrix else "no"))) if not same(now, pin)]
         if choices.own_dataset_path is not None and (choices.own_dataset_path or recipe.options.dataset is not None):
@@ -2101,7 +2149,7 @@ class BuilderTab(QWidget):
             model=None if str(model).casefold() == recipe.model.repo.casefold() else model,
             format=values["target_fmt"].value, board=values["board"] or None,
             quantization=values["quant"] or None, use_imatrix=bool(values["use_imatrix"]), own_dataset_path=own,
-            optimization=getattr(values["opt_lvl"], "value", None))
+            optimization=getattr(values["opt_lvl"], "value", None), toolkit=values.get("toolkit"))
 
     @staticmethod
     def _recipe_expect(values):
@@ -2112,7 +2160,7 @@ class BuilderTab(QWidget):
         model = values["model"]
         return {"model": model, "revision": BuilderTab._recipe_commit(values), "target": values["target"],
                 "format": values["target_fmt"].value, "board": values["board"], "quantization": values["quant"],
-                "optimization": getattr(values["opt_lvl"], "value", None),
+                "optimization": getattr(values["opt_lvl"], "value", None), "toolkit": values.get("toolkit"),
                 "recipe_sha256": BuildService.recipe_digest(recipe)}
 
     @staticmethod
@@ -2128,7 +2176,7 @@ class BuilderTab(QWidget):
                                        use_gpu=values["use_gpu"], probe=values.get("probe"),
                                        max_context_length=recipe.options.max_context_length if recipe else None,
                                        imatrix_file=values.get("imatrix_file"),
-                                       tensor_types=values.get("tensor_types"))
+                                       tensor_types=values.get("tensor_types"), toolkit=values.get("toolkit"))
 
     def _earlier_builds(self, values):
         """(finished builds with 100 % the same options (eighth round, N11), the commit look-up still to do or None).

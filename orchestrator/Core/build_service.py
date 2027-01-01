@@ -577,7 +577,8 @@ class BuildService:
             request=RequestSummary(model=self._shown_model(summary.get("model")), target=summary.get("target"),
                                    format=summary.get("format"), board=summary.get("board"),
                                    quantization=summary.get("quantization"),
-                                   optimization=summary.get("optimization"), revision=summary.get("revision")),
+                                   optimization=summary.get("optimization"), revision=summary.get("revision"),
+                                   toolkit=summary.get("toolkit")),
             process="other", started_in=self._program(record), healed=self._healed(record.get("healed")),
             failed_with=self._failed_with(record.get("failed_with")))
 
@@ -974,12 +975,14 @@ class BuildService:
     # --- the pre-flight check before a build (Core/consistency_manager.py) ---------------------------------------
 
     def preflight_for(self, target: str, fmt: str, board: Optional[str] = None, probe: Optional[str] = None,
-                      use_gpu: bool = False, *, local_paths: bool = True, quantization: Optional[str] = None):
+                      use_gpu: bool = False, *, local_paths: bool = True, quantization: Optional[str] = None,
+                      toolkit: Optional[str] = None):
         """The pre-flight check of a build of `target` in `fmt` for `board` (its probe: `probe`, else the board's newest
         stored probe) with or without the GPU: consistency_manager.Preflight. The format and board are normalized as
         start_build does; a target without capabilities has no SDK declaration, so only a GPU build is compared.
         The lessons of earlier failed builds with the same fingerprint (`quantization` None: the target's default type;
-        Core/build_lessons.py) come from Ditto's archive (lessons_of).
+        Core/build_lessons.py) come from Ditto's archive (lessons_of). `toolkit`: the line of the format's toolkit the
+        build takes (None: the default one); the board is compared with that version.
         BuildServiceError for a target, format or probe start_build would refuse too."""
         from orchestrator.Core import consistency_manager as preflight
         target_id = self.resolve_target(target)
@@ -990,9 +993,12 @@ class BuildService:
                 raise BuildServiceError(say("svc.no_format", target=target_id, format=fmt),
                                         code="not_supported", field="format",
                                         next=f"Use one of: {', '.join(caps.formats)}.")
+            line = self._toolkit_line(caps.formats[fid], fid, toolkit)
             sdk = caps.formats[fid].sdk
+            sdk = sdk.chosen(line) if sdk is not None else None
         else:
             fid, board, sdk = str(fmt or "").strip().lower(), (board or "").strip().lower() or None, None
+            line = self._toolkit_line(None, fid, toolkit)
         _, profile = self._board_probe(probe, board, caps, target_id)
         image = None
         if use_gpu:
@@ -1006,10 +1012,35 @@ class BuildService:
             args = docker.get("build_args") if isinstance(docker, dict) else None
             image = preflight.gpu_image(Path(folder) if folder is not None else None,
                                         args if isinstance(args, dict) else None)
-        lessons, unchecked = self.lessons_of(target_id, fid, quantization)
+        from orchestrator.Core.build_lessons import with_toolkit
+        lessons, unchecked = self.lessons_of(target_id, fid, with_toolkit(quantization, line) if line
+                                             else quantization)
         return preflight.check(fmt=fid, board_name=board, use_gpu=bool(use_gpu), sdk=sdk, board_profile=profile,
                                host_profile=self.host_profile() if use_gpu else None, image=image, lessons=lessons,
                                lessons_unchecked=unchecked)
+
+    @staticmethod
+    def _toolkit_line(cap: Any, fmt: str, wanted: Optional[str]) -> Optional[str]:
+        """The toolkit line of a build in the format (FormatCapability.toolkit_for): `wanted`, else the default one;
+        None for a format without a choice. BuildServiceError for a line the format does not offer."""
+        line = cap.toolkit_for(wanted) if cap is not None else None
+        if wanted and line is None:
+            known = cap.toolkits() if cap is not None else []
+            raise BuildServiceError(
+                say("svc.check.toolkit", toolkit=wanted, format=fmt, known=", ".join(known)) if known
+                else say("svc.check.no_toolkit", format=fmt), code="not_supported", field="toolkit",
+                next=f"Use one of: {', '.join(known)}, or leave it out." if known else "Leave it out.")
+        return line
+
+    def toolkit_of(self, target_id: str, fmt: str, line: Optional[str], *, local_paths: bool = True
+                   ) -> Optional[Dict[str, str]]:
+        """The toolkit {name, line, version} a checked request's line stands for, None without a line."""
+        if not line:
+            return None
+        caps = self._targets().get_capabilities(target_id) if local_paths else self.capabilities(target_id)
+        cap = caps.formats.get(fmt) if caps is not None else None
+        sdk = cap.sdk if cap is not None else None
+        return {"name": sdk.toolkit, "line": line, "version": sdk.version_of(line)} if sdk is not None else None
 
     def lessons_of(self, target_id: str, fmt: str, quantization: Optional[str]):
         """(the lessons of earlier failed builds with this fingerprint, None and why when they could not be read): the
@@ -1034,13 +1065,14 @@ class BuildService:
 
     def _preflight_gate(self, target: str, fmt: str, board: Optional[str], probe: Optional[str], use_gpu: bool, *,
                         local_paths: bool, ignore: bool = False,
-                        accepted: Optional[List[str]] = None, quantization: Optional[str] = None) -> List[str]:
+                        accepted: Optional[List[str]] = None, quantization: Optional[str] = None,
+                        toolkit: Optional[str] = None) -> List[str]:
         """The pre-flight check at a build's start: the notes the started build keeps in its warnings, or
         PreflightStopped. A stop goes on only when the person overrides it from their own window (`ignore`, never for
         an AI caller) or, for an AI caller, when the person accepted exactly these stops in the start question
         (`accepted`: the stop codes the question showed)."""
         result = self.preflight_for(target, fmt, board, probe, use_gpu, local_paths=local_paths,
-                                    quantization=quantization)
+                                    quantization=quantization, toolkit=toolkit)
         if not result.stopped:
             return result.notes()
         if local_paths and ignore:
@@ -1279,13 +1311,17 @@ class BuildService:
         use_imatrix = choices.use_imatrix if choices.use_imatrix is not None else \
             (None if new_format else bool(recipe.options.use_imatrix))
         board = choices.board if choices.board is not None else recipe.board
+        # the toolkit line belongs to the recipe's format: another format takes its own default
+        toolkit = choices.toolkit if choices.toolkit is not None else \
+            (None if new_format else recipe.options.toolkit)
         request = BuildRequestIn(model=model, revision=revision, target=recipe.target.id, format=fmt,
                                  board=board or None, quantization=quantization or None, use_imatrix=use_imatrix,
                                  # "" when the recipe names no dataset: a recipe never takes the person's default
                                  dataset_path=(own if own is not None else dataset_path) or "",
                                  use_gpu=bool(use_gpu), max_context_length=recipe.options.max_context_length,
                                  # a format-3 recipe's per-tensor types (the large models): part of the template
-                                 tensor_types=list(recipe.options.tensor_types or []) or None)
+                                 tensor_types=list(recipe.options.tensor_types or []) or None,
+                                 toolkit=toolkit or None)
         return request, recipe, prov
 
     def recipe_pins(self, recipe) -> Tuple[str, Optional[str], Optional[str]]:
@@ -1297,7 +1333,17 @@ class BuildService:
             caps = None
         if caps is None:
             return recipe.format, recipe.board, recipe.quantization
-        return caps.normalize(recipe.format, recipe.board, recipe.quantization)
+        return caps.normalize(recipe.format, recipe.board, recipe.quantization, recipe.options.toolkit)
+
+    def recipe_toolkit(self, recipe) -> Optional[str]:
+        """The toolkit line a recipe builds with: its own, else the target's default one; None for a format without a
+        choice (or a target without capabilities)."""
+        try:
+            caps = self._targets().get_capabilities(self.resolve_target(recipe.target.id))
+        except Exception:  # noqa: BLE001 - an unknown target is refused by the request's own check
+            caps = None
+        cap = caps.formats.get(caps.canonical_format(recipe.format)) if caps is not None else None
+        return cap.toolkit_for(recipe.options.toolkit) if cap is not None else recipe.options.toolkit
 
     def recipe_level(self, recipe, validated: BuildRequestIn, choices: Any = None) -> Tuple[str, str, str]:
         """(level, source, board level) of a recipe build (Core/recipe_optimization.py): the person's choice
@@ -1327,7 +1373,8 @@ class BuildService:
         if not same(validated.model, recipe.model.repo) or not same(validated.revision, recipe.model.revision):
             changed.append("model")
         for name, now, pin in (("format", validated.format, fmt), ("board", validated.board, board),
-                               ("quantization", validated.quantization, quant)):
+                               ("quantization", validated.quantization, quant),
+                               ("toolkit", validated.toolkit, self.recipe_toolkit(recipe))):
             if not same(now, pin):
                 changed.append(name)
         if bool(validated.use_imatrix) != bool(recipe.options.use_imatrix):
@@ -1438,6 +1485,8 @@ class BuildService:
                    "format": validated.format, "board": validated.board, "quantization": validated.quantization}
             if "optimization" in expect:   # the level the question or the form showed
                 now["optimization"] = self.recipe_level(recipe, validated, choices)[0]
+            if "toolkit" in expect:   # the toolkit line the question or the form showed
+                now["toolkit"] = validated.toolkit
             changed = [k for k, v in now.items() if str(v or "").casefold() != str(expect.get(k) or "").casefold()]
             if not changed and self.recipe_digest(recipe) != str(expect.get("recipe_sha256") or ""):
                 changed = ["recipe"]  # any other field (importance matrix, context length, dataset, target pin)
@@ -1837,7 +1886,7 @@ class BuildService:
             optimization=self.optimization_for(req, optimization).lower(), max_context_length=req.max_context_length,
             use_gpu=req.use_gpu, model_task=model_task,
             hardware_sha256=build_identity.text_sha256(self.probe_text(req.probe)),
-            tensor_types=list(req.tensor_types) if req.tensor_types else None,
+            tensor_types=list(req.tensor_types) if req.tensor_types else None, toolkit=req.toolkit,
             imatrix_sha256=(build_identity.file_sha256(req.imatrix_file)
                             if req.imatrix_file and Path(req.imatrix_file).is_file() else None))
 
@@ -1869,7 +1918,7 @@ class BuildService:
         caps = self._targets().get_capabilities(target) if local_paths else self.capabilities(target)
         if caps is not None:
             # Canonical spellings, the board the scripts use when none is given, the board's default type.
-            fmt, board, quant = caps.normalize(request.format, request.board, request.quantization)
+            fmt, board, quant = caps.normalize(request.format, request.board, request.quantization, request.toolkit)
         else:
             # A person's own target without a capabilities block (a module the wizard wrote): built unchecked, as the
             # CLI and the Builder tab always did; the board lower-cased as the module scripts read it.
@@ -1901,8 +1950,8 @@ class BuildService:
         probe_id, profile = self._board_probe(request.probe, board, caps, target)
         from orchestrator.Core.build_formats import build_host_arch, format_refusal
         refusal = format_refusal(fmt, profile=profile, board=board, host_arch=build_host_arch())
-        problems = caps.check_request(fmt, board, quant, dataset=bool(dataset),
-                                      imatrix=use_imatrix) if caps is not None else []
+        problems = caps.check_request(fmt, board, quant, dataset=bool(dataset), imatrix=use_imatrix,
+                                      toolkit=request.toolkit) if caps is not None else []
         if problems:
             # The target's own refusal first, as before; the probe's or the build computer's reason after it
             problems = list(problems) + ([refusal] if refusal else [])
@@ -1916,6 +1965,8 @@ class BuildService:
                                       next="Build the gguf format for this board (it runs on its CPU).")
             error.problems = [refusal]
             raise error
+        # the toolkit line as the target writes it, its default one when none is named, None without a choice
+        line = self._toolkit_line(caps.formats.get(fmt) if caps is not None else None, fmt, request.toolkit)
         pinned = inputs.model if inputs is not None else None
         if local_paths or pinned is not None:
             model = self._check_model_source(request.model, pinned.ref if pinned is not None and not local_paths
@@ -1937,7 +1988,7 @@ class BuildService:
                                           # "" when there is none: a checked request checked again (the CLI's,
                                           # start_build's) never takes a default it was not given
                                           "use_imatrix": use_imatrix, "dataset_path": dataset or "", "model": model,
-                                          "probe": probe_id, **large}), inputs
+                                          "probe": probe_id, "toolkit": line, **large}), inputs
 
     def _large_model_checks(self, request: BuildRequestIn, fmt: str, quant: Optional[str], model: str,
                             use_imatrix: bool, caps: Optional[TargetCapabilities], board: Optional[str],
@@ -2245,7 +2296,7 @@ class BuildService:
         req, inputs = self._validated(request, local_paths)
         notes = self._preflight_gate(req.target, req.format, req.board, req.probe, req.use_gpu,
                                      local_paths=local_paths, ignore=ignore_preflight, accepted=preflight_accepted,
-                                     quantization=req.quantization)
+                                     quantization=req.quantization, toolkit=req.toolkit)
         if level is None:
             level = OptimizationLevel(self.optimization_for(req))
         flags = self._flag_decision(request, local_paths, flag_decision, remember_flags, flag_channel)
@@ -2271,6 +2322,7 @@ class BuildService:
             target_board=req.board,
             hardware_probe=req.probe,
             max_context_length=req.max_context_length,
+            toolkit=self.toolkit_of(req.target, req.format, req.toolkit, local_paths=local_paths),
             local_inputs=inputs,
             owner=owner,
             disk_reservation=disk_reservation,
@@ -2498,7 +2550,8 @@ class BuildService:
                                      getattr(configuration, "target_board", None),
                                      getattr(configuration, "hardware_probe", None),
                                      bool(getattr(configuration, "use_gpu", False)), local_paths=True,
-                                     ignore=ignore_preflight, quantization=getattr(configuration, "quantization", None))
+                                     ignore=ignore_preflight, quantization=getattr(configuration, "quantization", None),
+                                     toolkit=(getattr(configuration, "toolkit", None) or {}).get("line"))
         quantization = getattr(configuration, "quantization", None)
         branch = getattr(configuration, "model_branch", None)
         build_request = BuildRequest(
@@ -2518,6 +2571,7 @@ class BuildService:
             target_board=getattr(configuration, "target_board", None),
             hardware_probe=getattr(configuration, "hardware_probe", None),
             max_context_length=getattr(configuration, "max_context_length", None),
+            toolkit=getattr(configuration, "toolkit", None),
             resume=configuration,
             preflight_notes=notes,
         )

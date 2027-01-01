@@ -70,7 +70,7 @@ build says so; a target declares its own chips under `capabilities.variants`.
 | Format (`--format`) | Runs on | Input | Boards | Quantizations | Default |
 |---|---|---|---|---|---|
 | `gguf` | CPU (llama.cpp v0.6.0) | Hugging Face model | all four | 35 llama.cpp types, e.g. `Q4_K_M`, `Q4_0`, `IQ4_NL`, `IQ4_XS`, `Q5_K_M`, `Q6_K`, `Q8_0`, `F16` | `Q4_K_M`; `Q4_0` on rk3566/rk3568 |
-| `rkllm` | NPU, language models (RKLLM-Toolkit 1.3.1) | Hugging Face model | rk3588, rk3576 | rk3588: `w8a8`, `w8a8_g128`, `w8a8_g256`, `w8a8_g512` · rk3576: `w4a16`, `w4a16_g32`, `w4a16_g64`, `w4a16_g128`, `w8a8` | `w8a8` (rk3588), `w4a16` (rk3576) |
+| `rkllm` | NPU, language models (RKLLM-Toolkit 2.0.0, or 1.3.1 with `--toolkit 1.x`) | Hugging Face model | rk3588, rk3576 | rk3588: `w8a8`, `w8a8_g128`, `w8a8_g256`, `w8a8_g512`, and with 2.0.0 `w4a8`, `w4a16` · rk3576: `w4a16`, `w4a16_g32`, `w4a16_g64`, `w4a16_g128`, `w8a8` | `w8a8` (rk3588), `w4a16` (rk3576) |
 | `rknn` | NPU, ONNX vision/audio models (RKNN-Toolkit2 2.3.2) | local `.onnx` file | all four | `fp16`, `i8` | `fp16` |
 
 <details>

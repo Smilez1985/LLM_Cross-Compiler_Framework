@@ -34,7 +34,7 @@ DIGEST_KEY = "build_options_sha256"
 # Every option an identical build shares (the manifest's build_options holds exactly these plus "version").
 OPTION_KEYS = ("model", "revision", "weights", "target", "target_sha256", "board", "format", "quantization",
                "imatrix", "dataset_sha256", "optimization", "max_context_length", "use_gpu", "model_task",
-               "hardware_sha256", "tensor_types", "imatrix_sha256")
+               "hardware_sha256", "tensor_types", "imatrix_sha256", "toolkit")
 # Compared without letter case (a repo id, a board or a quantization type in another case is the same choice).
 CASELESS = ("model", "target", "board", "format", "quantization", "optimization", "model_task")
 MAX_WEIGHT_FILES = 10000
@@ -95,10 +95,11 @@ def build_options(*, model: Optional[str], revision: Optional[str], weights: Opt
                   quantization: Optional[str], imatrix: bool, dataset_sha256: Optional[str], optimization: str,
                   max_context_length: Optional[int], use_gpu: bool, model_task: str = "LLM",
                   hardware_sha256: Optional[str] = None, tensor_types: Optional[List[str]] = None,
-                  imatrix_sha256: Optional[str] = None) -> Dict[str, Any]:
+                  imatrix_sha256: Optional[str] = None, toolkit: Optional[str] = None) -> Dict[str, Any]:
     """The chosen options of one build, as the manifest records them. `model`: the Hugging Face repo id (None for a
     local model, which is named by its `weights` instead: never its path). `hardware_sha256`: the board's probe the
-    build was tuned to (text_sha256 of the file the build reads), None without one."""
+    build was tuned to (text_sha256 of the file the build reads), None without one. `toolkit`: the line of the format's
+    toolkit ("1.x") where a build can choose one (its exact version is the target's, covered by `target_sha256`)."""
     return {"version": OPTIONS_VERSION, "model": model, "revision": revision, "weights": weights, "target": target,
             "target_sha256": target_sha256, "board": board, "format": fmt, "quantization": quantization,
             "imatrix": bool(imatrix), "dataset_sha256": dataset_sha256, "optimization": optimization,
@@ -106,11 +107,12 @@ def build_options(*, model: Optional[str], revision: Optional[str], weights: Opt
             "hardware_sha256": hardware_sha256,
             # the large models' options, only when a build has them (a build without them keeps its digest)
             **({"tensor_types": list(tensor_types)} if tensor_types else {}),
-            **({"imatrix_sha256": imatrix_sha256} if imatrix_sha256 else {})}
+            **({"imatrix_sha256": imatrix_sha256} if imatrix_sha256 else {}),
+            **({"toolkit": toolkit} if toolkit else {})}
 
 
 # Options a build records only when it has them: left out of the digest when empty, so an earlier build's digest stays
-OPTIONAL_KEYS = ("tensor_types", "imatrix_sha256")
+OPTIONAL_KEYS = ("tensor_types", "imatrix_sha256", "toolkit")
 
 
 def options_sha256(options: Dict[str, Any]) -> str:

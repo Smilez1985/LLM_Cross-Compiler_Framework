@@ -209,7 +209,8 @@ class TestRefusalsNameTheLabel:
 
     def test_a_pinned_dataset_that_vanished_is_named_by_its_label(self, tmp_path, monkeypatch):
         from orchestrator.schemas.build import BuildRequestIn
-        caps = SimpleNamespace(normalize=lambda f, b, q: ("gguf", None, "Q4_K_M"), check_request=lambda *a, **k: [])
+        caps = SimpleNamespace(normalize=lambda f, b, q, toolkit=None: ("gguf", None, "Q4_K_M"),
+                               check_request=lambda *a, **k: [])
         service = BuildService(SimpleNamespace())
         monkeypatch.setattr(service, "resolve_target", lambda target: "Rockchip")
         monkeypatch.setattr(service, "capabilities", lambda target: caps)

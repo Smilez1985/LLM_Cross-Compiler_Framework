@@ -99,8 +99,11 @@ class TestAliases:
         assert gguf.canonical("Q9_9") is None and gguf.canonical("") is None and gguf.canonical(None) is None
 
     def test_an_alias_that_maps_to_a_type_the_board_lacks_is_still_refused(self, rockchip):
-        problems = rockchip.check_request("rkllm", "rk3588", "int4")
+        """RKLLM 2.x has 4-bit weights on the RK3588, 1.x has not: the refusal names the line that has them."""
+        assert rockchip.check_request("rkllm", "rk3588", "int4") == []
+        problems = rockchip.check_request("rkllm", "rk3588", "int4", toolkit="1.x")
         assert len(problems) == 1 and "'w4a16'" in problems[0] and "rk3588" in problems[0], problems
+        assert "the toolkit 2.x has it" in problems[0]
 
 
 class TestBoardsAndFormats:
@@ -137,9 +140,9 @@ class TestBoardsAndFormats:
         assert len(rockchip.boards_for(expected[0])) > 1
         assert rockchip.normalize(fmt, board, None) == expected
 
-    @pytest.mark.parametrize("quant", ["w4a16", "W4A16", "w4a16_g32", "w4a16_g128", "int4", "q4_k_m"])
-    def test_rkllm_w4a16_without_a_board_is_refused(self, rockchip, quant):
-        # Without a board the build is for rk3588, where w4a16 does not exist (finding 18/27).
+    @pytest.mark.parametrize("quant", ["w4a16_g32", "W4A16_G32", "w4a16_g64", "w4a16_g128"])
+    def test_rkllm_grouped_w4a16_without_a_board_is_refused(self, rockchip, quant):
+        # Without a board the build is for rk3588, where the grouped w4a16 types do not exist (finding 18/27).
         problems = rockchip.check_request("rkllm", None, quant)
         assert problems and all("rk3588" in p for p in problems), problems
         assert rockchip.check_request("rkllm", "rk3576", quant) == []
@@ -219,7 +222,7 @@ class TestSchema:
     @pytest.mark.parametrize("fmt, aliases", [
         ("gguf", {"INT8": "Q9_9"}),
         ("gguf", {"X": "INT8"}),  # an alias of an alias is no type
-        ("rkllm", {"int4": "w4a8"}),
+        ("rkllm", {"int4": "w4a4"}),
         ("rknn", {"int8": "I8"}),  # targets are spelled exactly as listed
     ])
     def test_aliases_to_unknown_types_are_rejected(self, fmt, aliases):
@@ -359,8 +362,10 @@ class TestBuildServiceValidate:
         assert (req.format, req.board, req.quantization) == expected
 
     @pytest.mark.parametrize("overrides, message", [
-        (dict(format="rkllm", quantization="w4a16"), "rk3588"),
-        (dict(format="rkllm", quantization="int4"), "rk3588"),
+        (dict(format="rkllm", quantization="w4a16_g128"), "rk3588"),
+        (dict(format="rkllm", quantization="int4", toolkit="1.x"), "with the toolkit 1.x"),
+        (dict(format="rkllm", toolkit="3.x"), r"available: 2\.x, 1\.x"),
+        (dict(format="gguf", toolkit="1.x"), "no toolkit version to choose for gguf"),
         (dict(format="rkllm", board="RK3566"), "does not run on rk3566"),
         (dict(format="rknn", board="rk3588", quantization="int8"), "needs a calibration dataset"),
         (dict(format="gguf", board="rk9999"), "Unknown board"),
@@ -606,8 +611,9 @@ class TestCliBuildStart:
         assert (req.target_board, req.quantization_options) == (board, quants)
 
     @pytest.mark.parametrize("args, message", [
-        (["-f", "rkllm", "-q", "w4a16"], "not supported for rkllm on rk3588"),
-        (["-f", "rkllm", "-b", "rk3588", "-q", "int4"], "not supported for rkllm on rk3588"),
+        (["-f", "rkllm", "-q", "w4a16_g64"], "not supported for rkllm on rk3588"),
+        (["-f", "rkllm", "-b", "rk3588", "-q", "int4", "--toolkit", "1.x"], "not supported for rkllm on rk3588"),
+        (["-f", "rkllm", "--toolkit", "3.x"], "available: 2.x, 1.x"),
         (["-f", "rkllm", "-b", "rk3566"], "does not run on rk3566"),
         (["-f", "rknn", "-b", "rk3588", "-q", "int8"], "needs a calibration dataset"),
         (["-f", "gguf", "-q", "IQ2_XS", "--no-imatrix"], "enable IMatrix"),
@@ -674,7 +680,7 @@ class TestCliBuildStart:
 
     @pytest.mark.parametrize("name", ["rockchip", "ROCKCHIP"])
     def test_target_name_in_another_case_is_validated_and_canonical(self, cli, name):
-        refused = cli.invoke("build", "start", "-m", HF_MODEL, "-t", name, "-f", "rkllm", "-q", "w4a16")
+        refused = cli.invoke("build", "start", "-m", HF_MODEL, "-t", name, "-f", "rkllm", "-q", "w4a16_g128")
         assert refused.code == 2 and "not supported for rkllm on rk3588" in refused.out, refused.out
         assert cli.submitted == []
         accepted = cli.invoke("build", "start", "-m", HF_MODEL, "-t", name, "-f", "gguf", "-b", "RK3566")
@@ -706,7 +712,7 @@ class TestCliBuildStartSubprocess:
                    LLM_FRAMEWORK_CACHE_DIR=str(tmp_path / "cache"), LLM_FRAMEWORK_MODELS_DIR=str(tmp_path / "models"),
                    COLUMNS="300")
         result = subprocess.run([sys.executable, "-m", "orchestrator.cli", "-q", "build", "start", "-m", HF_MODEL,
-                                 "-t", "Rockchip", "-f", "rkllm", "-q", "w4a16"],
+                                 "-t", "Rockchip", "-f", "rkllm", "-q", "w4a16_g128"],
                                 cwd=tmp_path, env=env, capture_output=True, text=True, timeout=120, check=False)
         assert result.returncode == 2, (result.stdout, result.stderr)
         assert "not supported for rkllm on rk3588" in result.stdout
@@ -992,6 +998,7 @@ class TestBuilderTabSubmission:
     def test_invalid_alias_for_the_board_is_refused(self, tab, gui_messages):
         select(tab.format_combo, "rkllm")
         select(tab.board_combo, "rk3588")
+        tab.toolkit_combo.setCurrentIndex(tab.toolkit_combo.findData("1.x"))
         tab.quant_combo.setEditText("int4")
         assert submit(tab) is None
         assert gui_messages and gui_messages[0][0] == "warning" and "w4a16" in gui_messages[0][1]

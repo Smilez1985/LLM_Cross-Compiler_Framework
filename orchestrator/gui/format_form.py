@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFormLay
                                QVBoxLayout, QWidget)
 
 from orchestrator.Core.template_values import (FieldSpec, field_problems, format_fields, get_value, missing_required,
-                                               parse_text, set_value, value_text)
+                                               parse_text, record_field, set_value, value_text)
 from orchestrator.gui.plain import button_text, error_text, plain_label
 from orchestrator.utils.localization import current_language, ui_text
 from orchestrator.utils.said import in_language
@@ -99,6 +99,7 @@ class FieldRow(QWidget):
             holder = QWidget(self)
             col = QVBoxLayout(holder)
             col.setContentsMargins(0, 0, 0, 0)
+            self.hidden: Dict[str, Dict[str, Any]] = {}   # what the loaded records hold beside the columns
             self.table = QTableWidget(0, len(spec.columns), holder)
             self.table.setObjectName(name)
             self.table.setHorizontalHeaderLabels([c.path + (" *" if c.required else "") for c in spec.columns])
@@ -167,7 +168,8 @@ class FieldRow(QWidget):
                     if value is not None:
                         record[c.path] = value
                 if record:
-                    rows.append(record)
+                    kept = self.hidden.get(str(record.get(spec.columns[0].path)), {})
+                    rows.append({**record, **copy.deepcopy(kept)})
             return rows or None
         if isinstance(self.input, QComboBox):
             return self.input.currentText().strip() or None
@@ -190,6 +192,9 @@ class FieldRow(QWidget):
                 self.input.setChecked(bool(value))
             elif spec.kind == "records":
                 self.table.setRowCount(0)
+                shown = {c.path for c in spec.columns}
+                self.hidden = {str(r.get(spec.columns[0].path)): {k: v for k, v in r.items() if k not in shown}
+                               for r in value or [] if isinstance(r, dict)}
                 for record in value or []:
                     row = self.table.rowCount()
                     self.table.insertRow(row)
@@ -474,13 +479,13 @@ class FormatsForm(QWidget):
         for draft in proposal.drafts:
             notes: Dict[str, str] = {}
             for path, note in draft.notes.items():
-                key = path.split(".")[0] if path.split(".")[0] in ("runtime_libraries", "vendor_files") else path
+                key = record_field(path) or path
                 line = self._t("bld.form.proposed", value=_plain(value_text(_spec(path), note.value)),
                                source=_plain(note.source), confidence=f"{note.confidence:.1f}",
                                reason=_plain(note.reason))
                 notes[key] = (notes[key] + "\n" + line) if key in notes else line
             for path, why in draft.gaps:
-                key = path.split(".")[0] if path.split(".")[0] in ("runtime_libraries", "vendor_files") else path
+                key = record_field(path) or path
                 notes[key] = ((notes.get(key, "") + "\n") if key in notes else "") + \
                     self._t("bld.form.gap", reason=_plain(why))
             self.notes[draft.id] = notes

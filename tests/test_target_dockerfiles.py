@@ -219,7 +219,8 @@ class TestTheRockchipImageStages:
         assert builder_from == "debian:bookworm-slim AS builder" and image_from == "debian:bookworm-slim"
         builder_runs = [rest for word, rest in builder if word == "RUN"]
         assert find_run(rockchip, FETCH_MARKER) in builder_runs and find_run(rockchip, BUILD_MARKER) in builder_runs
-        assert find_run(rockchip, "venv-rkllm/bin/pip") in builder_runs
+        assert find_run(rockchip, "venv /opt/venv-rkllm") in builder_runs
+        assert find_run(rockchip, "/opt/rkllm-toolkits") in builder_runs
         assert find_run(rockchip, "venv-rknn/bin/pip") in builder_runs
         image_runs = " ".join(rest for word, rest in image if word == "RUN")
         for package in ("build-essential", "python3-dev", "python3-venv", "curl"):
@@ -229,7 +230,10 @@ class TestTheRockchipImageStages:
             assert re.search(rf"(?<![\w-]){re.escape(package)}(?![\w-])", image_runs), package
         copies = {rest for word, rest in image if word == "COPY" and rest.startswith("--from=")}
         assert copies == {f"--from=builder {p} {p}" for p in
-                          ("/usr/src/llama.cpp", "/opt/venv", "/opt/venv-rkllm", "/opt/venv-rknn")}
+                          ("/usr/src/llama.cpp", "/opt/venv", "/opt/venv-rkllm", "/opt/rkllm-toolkits",
+                           "/opt/venv-rknn")}
+        assert defaults("\n".join(f"{w} {r}" for w, r in image if w == "ENV"))["RKLLM_TOOLKITS_DIR"] == \
+            "/opt/rkllm-toolkits"
         image_env = defaults("\n".join(f"{word} {rest}" for word, rest in image if word == "ENV"))
         assert image_env["RKLLM_PYTHON"] == "/opt/venv-rkllm/bin/python"
         assert image_env["RKNN_PYTHON"] == "/opt/venv-rknn/bin/python"
@@ -244,7 +248,7 @@ class TestTheRockchipImageStages:
         assert re.fullmatch(r"\d+\.\d+\.\d+", values["RKLLM_VERSION"])
         assert re.fullmatch(r"[0-9a-f]{64}", values["RKLLM_WHEEL_SHA256"])
         assert re.fullmatch(r"\d+\.\d+\.\d+", values["RKNN_TOOLKIT2_VERSION"])
-        rkllm, rknn = find_run(rockchip, "venv-rkllm/bin/pip"), find_run(rockchip, "venv-rknn/bin/pip")
+        rkllm, rknn = find_run(rockchip, "venv /opt/venv-rkllm"), find_run(rockchip, "venv-rknn/bin/pip")
         # Round 36 (on purpose): the PyTorch index and Rockchip's wheel location are build arguments (..._PIP_URL),
         # which the person's pip index in the own network replaces in an offline build; the pins stay.
         assert values["TORCH_PIP_URL"] == "https://download.pytorch.org/whl/cpu"
@@ -258,6 +262,33 @@ class TestTheRockchipImageStages:
         assert 'install --upgrade pip wheel "setuptools<81"' in rknn
         assert 'torch==2.4.0 --index-url "${PIP_INDEX_URL:-${TORCH_PIP_URL}}"' in rknn
         assert '"rknn-toolkit2==${RKNN_TOOLKIT2_VERSION}" "onnx==1.16.2"' in rknn
+
+    def test_the_older_rkllm_line_is_pinned_the_same_way_beside_the_venv(self):
+        """RKLLM 1.x and 2.x load only their own models: the image has both, 1.x as its package alone."""
+        rockchip = text(ROCKCHIP)
+        values, step = defaults(rockchip), find_run(rockchip, "/opt/rkllm-toolkits")
+        assert values["RKLLM_VERSION"].startswith("2.") and values["RKLLM_1X_VERSION"].startswith("1.")
+        assert re.fullmatch(r"[0-9a-f]{64}", values["RKLLM_1X_WHEEL_SHA256"])
+        assert step.count("--no-deps --target") == 2, "the index's wheel and Rockchip's"
+        assert '"${RKLLM_1X_WHEEL_SHA256}" "/tmp/rkllm/${wheel}" | sha256sum -c -' in step
+        assert "/release-v${RKLLM_1X_VERSION}/rkllm-toolkit/packages/${wheel}#sha256=${RKLLM_1X_WHEEL_SHA256}" in step
+        import yaml
+        target = yaml.safe_load((ROCKCHIP.parent / "target.yml").read_text(encoding="utf-8"))
+        sdk = target["capabilities"]["formats"]["rkllm"]["sdk"]
+        assert [sdk["version"], *(v["version"] for v in sdk["also"])] == [values["RKLLM_VERSION"],
+                                                                         values["RKLLM_1X_VERSION"]]
+
+    @needs_sh
+    def test_the_older_rkllm_line_is_left_out_where_the_venv_is(self, tmp_path):
+        """An image built on arm64: no toolkit at all, but the folder the image's stage copies is there."""
+        venv, folder = tmp_path / "venv-rkllm", tmp_path / "rkllm-toolkits"
+        venv.mkdir()
+        (venv / "NOT_INSTALLED").write_text("no wheels\n")
+        step = find_run(text(ROCKCHIP), "/opt/rkllm-toolkits").replace("/opt/venv-rkllm", str(venv))
+        result = run(step.replace("/opt/rkllm-toolkits", str(folder)), {"PATH": "/usr/bin:/bin",
+                                                                       "RKLLM_1X_VERSION": "1.3.1"})
+        assert result.returncode == 0, result.stderr
+        assert folder.is_dir() and not any(folder.iterdir())
 
     @needs_sh
     def test_only_the_tools_of_the_build_tree_go_into_the_image(self, tmp_path):
@@ -275,7 +306,7 @@ class TestTheRockchipImageStages:
         """RKLLM-Toolkit ships linux_x86_64 wheels only: on an arm64 build computer the step installs nothing and
         leaves the build service's sentence in NOT_INSTALLED (rkllm_module.sh and the entrypoint's test read it)."""
         from orchestrator.Core.build_formats import format_refusal
-        step = find_run(text(ROCKCHIP), "NOT_INSTALLED")
+        step = find_run(text(ROCKCHIP), "venv /opt/venv-rkllm")
         assert step.count("/opt/venv-rkllm") >= 4
         venv = tmp_path / "venv-rkllm"
         bin_dir = tmp_path / "bin"

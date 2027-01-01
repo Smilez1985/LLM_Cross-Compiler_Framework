@@ -29,6 +29,11 @@ TEXTS = {
         "builder.quant": "Quantization:",
         "builder.board": "Board:",
         "builder.optimization": "Optimization:",
+        "builder.toolkit": "Toolkit version:",
+        "builder.toolkit.item": "{line} ({name} {version})",
+        "builder.toolkit.tip": (
+            "The version of the toolkit that converts the model. A model runs only with a board runtime of the same "
+            "line: take the line of the runtime on your board. The quantization types can differ."),
         "builder.calibration": "Calibration:",
         "builder.cancel": "Cancel Build",
         "builder.cancel.tip": "Stops the running build and its container; nothing is written to the output folder.",
@@ -111,6 +116,7 @@ TEXTS = {
         "builder.recipe.change.model": "model",
         "builder.recipe.change.format": "format",
         "builder.recipe.change.board": "board",
+        "builder.recipe.change.toolkit": "toolkit version",
         "builder.recipe.change.quantization": "quantization",
         "builder.recipe.change.imatrix": "importance matrix",
         "builder.recipe.change.dataset": "calibration file {name}",
@@ -147,6 +153,12 @@ TEXTS = {
         "builder.quant": "Quantisierung:",
         "builder.board": "Board:",
         "builder.optimization": "Optimierung:",
+        "builder.toolkit": "Toolkit-Version:",
+        "builder.toolkit.item": "{line} ({name} {version})",
+        "builder.toolkit.tip": (
+            "Die Version des Toolkits, das das Modell umwandelt. Ein Modell läuft nur mit einer Laufzeit derselben "
+            "Reihe auf dem Board: Nimm die Reihe der Laufzeit auf deinem Board. Die Quantisierungen können sich "
+            "unterscheiden."),
         "builder.calibration": "Kalibrierung:",
         "builder.cancel": "Build abbrechen",
         "builder.cancel.tip": (
@@ -235,6 +247,7 @@ TEXTS = {
         "builder.recipe.change.model": "Modell",
         "builder.recipe.change.format": "Format",
         "builder.recipe.change.board": "Board",
+        "builder.recipe.change.toolkit": "Toolkit-Version",
         "builder.recipe.change.quantization": "Quantisierung",
         "builder.recipe.change.imatrix": "Importance-Matrix",
         "builder.recipe.change.dataset": "Kalibrierungsdatei {name}",

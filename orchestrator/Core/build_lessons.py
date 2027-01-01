@@ -74,6 +74,13 @@ def quantization_word(value: Any) -> str:
     return "default" if value in (None, "", "default") else _word(str(value).strip())
 
 
+def with_toolkit(quantization: Any, line: Any) -> str:
+    """The quantization word of a build whose toolkit line the person can choose: "w8a8-1.x". A failure with one line
+    teaches nothing about the other. Without a line the quantization word itself."""
+    word = quantization_word(quantization)
+    return f"{word}-{line}" if word and line else word
+
+
 def target_pins(folder: Optional[Path]) -> str:
     """The target's pins: the first 12 hex characters of its folder's content digest, "" when the folder is unknown or
     cannot be read (a build without pins teaches no lesson)."""
@@ -136,4 +143,4 @@ def lessons_for(archive: Any, found: Fingerprint) -> List[Lesson]:
 
 
 __all__ = ["Fingerprint", "KIND", "Lesson", "PINS_LENGTH", "failed_with_of", "fingerprint", "healing_key",
-           "lesson_key", "lessons_for", "quantization_word", "target_pins"]
+           "lesson_key", "lessons_for", "quantization_word", "target_pins", "with_toolkit"]

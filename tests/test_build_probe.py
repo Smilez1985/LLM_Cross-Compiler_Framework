@@ -6,7 +6,7 @@
   importance-matrix job and the build) with HARDWARE_CONFIG_FILE: the config stage plans the build for that board.
 - Formats follow the probe (build_formats.format_refusal, the one verdict): RKLLM and RKNN only with the Rockchip NPU
   in the probe, otherwise GGUF; RKLLM only for the RK3588, RK3576, RK3562 and RV1126B and only on an x86_64 build
-  computer (rkllm-toolkit 1.3.1 ships linux_x86_64 wheels only); RKNN also on an ARM build computer.
+  computer (rkllm-toolkit ships linux_x86_64 wheels only); RKNN also on an ARM build computer.
 """
 
 import asyncio
@@ -65,7 +65,7 @@ class TestFormatsFollowTheProbe:
         caps = rockchip_caps()
         assert [f for _, f in probe_formats(caps, profile=RK3566, host_arch="x86_64")] == ["gguf", "rknn"]
         reason = format_refusal("rkllm", profile=RK3566, host_arch="x86_64")
-        assert reason == ("RKLLM-Toolkit 1.3.1 converts for the RK3588, RK3576, RK3562 and RV1126B only, not for the "
+        assert reason == ("RKLLM-Toolkit converts for the RK3588, RK3576, RK3562 and RV1126B only, not for the "
                           "RK3566: an LLM runs on its CPU there, so build GGUF.")
         assert format_refusal("rkllm", board="rk3568") is not None
 
@@ -81,7 +81,7 @@ class TestFormatsFollowTheProbe:
         caps = rockchip_caps()
         assert [f for _, f in probe_formats(caps, profile=RK3588, host_arch="arm64")] == ["gguf", "rknn"]
         assert format_refusal("rkllm", profile=RK3588, host_arch="arm64") == (
-            "RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only, and this build computer is arm64: build GGUF here "
+            "RKLLM-Toolkit ships Linux x86_64 wheels only, and this build computer is arm64: build GGUF here "
             "(it converts natively), or build RKLLM on an x86_64 computer.")
         assert format_refusal("rknn", profile=RK3588, host_arch="arm64") is None
         assert format_refusal("gguf", profile=RK3588_NO_NPU, host_arch="arm64") is None

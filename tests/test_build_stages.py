@@ -147,6 +147,10 @@ class Image:
         self.rknn_python = _script(root / "venv-rknn" / "bin" / "python", TOOLKIT_STUB)
         self.pkg = root / "site" / "rkllm"
         (self.pkg / "lib").mkdir(parents=True)
+        (self.pkg / "VERSION").write_text("2.0.0")
+        self.toolkits = root / "rkllm-toolkits"   # the older line, a package folder without a venv of its own
+        (self.toolkits / "1.3.1" / "rkllm" / "lib").mkdir(parents=True)
+        (self.toolkits / "1.3.1" / "rkllm" / "VERSION").write_text("1.3.1")
         self.cache = root / "build-cache"
         self.output = self.cache / "output"
         self.work = self.cache / "work"
@@ -172,7 +176,7 @@ class Image:
             "HOME": str(self.work / "home"), "XDG_CACHE_HOME": str(self.work / "cache"),
             "BUILD_CACHE_DIR": str(self.cache), "BUILD_SCRATCH_DIR": str(self.work), "TMPDIR": str(self.work / "tmp"),
             "LLAMA_CPP_PATH": str(self.llama), "RKLLM_PYTHON": str(self.rkllm_python),
-            "RKNN_PYTHON": str(self.rknn_python),
+            "RKNN_PYTHON": str(self.rknn_python), "RKLLM_TOOLKITS_DIR": str(self.toolkits),
             "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
             "BUILD_ID": "build_1", "MODEL_SOURCE": str(self.model), "MODEL_NAME": "model", "MODEL_TASK": "LLM",
             "TARGET_ARCH": "rockchip", "TARGET_BOARD": "rk3588", "TARGET_FORMAT": "gguf",
@@ -440,10 +444,10 @@ def test_rkllm(image, board, quant, platform, kind):
     result = image.run(TARGET_FORMAT="rkllm", TARGET_BOARD=board, QUANTIZATION=quant)
 
     assert result.returncode == 0, result.stdout + result.stderr
-    out = f"{OUT}/model-{platform}-{kind}.rkllm"
+    out = f"{OUT}/model-{platform}-rkllm2-{kind}.rkllm"
     assert image.calls() == [
         f"rkllm export_rkllm.py --model <root>/input-model --output {out} --quant {kind} --target {platform}"]
-    files = {f"model-{platform}-{kind}.rkllm": f"rkllm --model --output --quant {kind} --target {platform}",
+    files = {f"model-{platform}-rkllm2-{kind}.rkllm": f"rkllm --model --output --quant {kind} --target {platform}",
              "build_info.json": info("rkllm", board.lower(), quant or "default")}
     assert image.outputs() == files and image.sha256sums() == sums(files)
 
@@ -458,10 +462,39 @@ def test_rkllm_with_dataset_context_and_a_read_only_toolkit(image):
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert image.calls() == [
-        f"rkllm export_rkllm.py --model <root>/input-model --output {OUT}/model-rk3588-w8a8.rkllm --quant w8a8 "
+        f"rkllm export_rkllm.py --model <root>/input-model --output {OUT}/model-rk3588-rkllm2-w8a8.rkllm --quant w8a8 "
         "--target rk3588 --dataset <root>/dataset.json --max-context 4096 "
         "PYTHONPATH=<root>/build-cache/work/rkllm-pkg"]
     assert (image.work / "rkllm-pkg" / "rkllm").is_dir(), "the toolkit runs from a writable copy"
+
+
+@needs_bash
+@pytest.mark.parametrize("read_only", [False, True])
+def test_rkllm_with_the_older_line_runs_its_package_with_the_venvs_python(image, read_only):
+    """TOOLKIT_VERSION (the build's choice) names a version that is not the venv's: its package folder comes first on
+    the Python path, a writable copy of it in a read-only image, and the file name says the line."""
+    package = image.toolkits / "1.3.1" / "rkllm"
+    if read_only:
+        (package / "lib").rmdir()
+    result = image.run(TARGET_FORMAT="rkllm", QUANTIZATION="w8a8", TOOLKIT_VERSION="1.3.1")
+    assert result.returncode == 0, result.stdout + result.stderr
+    copied = "<root>/build-cache/work/rkllm-pkg:" if read_only else ""
+    assert image.calls() == [
+        f"rkllm export_rkllm.py --model <root>/input-model --output {OUT}/model-rk3588-rkllm1-w8a8.rkllm --quant w8a8 "
+        f"--target rk3588 PYTHONPATH={copied}<root>/rkllm-toolkits/1.3.1"]
+    if read_only:
+        assert (image.work / "rkllm-pkg" / "rkllm" / "VERSION").read_text() == "1.3.1"
+
+
+@needs_bash
+def test_rkllm_with_the_venvs_own_version_changes_nothing_and_a_missing_one_stops(image):
+    result = image.run(TARGET_FORMAT="rkllm", TOOLKIT_VERSION="2.0.0")
+    assert result.returncode == 0 and "PYTHONPATH" not in image.calls()[0]
+    shutil.rmtree(image.output)
+    image.output.mkdir()
+    missing = image.run(TARGET_FORMAT="rkllm", TOOLKIT_VERSION="1.2.3")
+    assert missing.returncode == 1 and "RKLLM-Toolkit 1.2.3 is not in this image" in missing.stderr
+    assert len(image.calls()) == 1
 
 
 @needs_bash
@@ -489,7 +522,7 @@ def test_rkllm_outcomes(image, values, code, message):
 @needs_bash
 @pytest.mark.parametrize("machine", ["aarch64", "armv7l"])
 def test_rkllm_is_refused_on_a_build_computer_its_toolkit_has_no_wheels_for(image, machine):
-    """DESIGN round 23 item 15: RKLLM-Toolkit 1.3.1 has Linux x86_64 wheels only. An image built on an ARM computer
+    """DESIGN round 23 item 15: RKLLM-Toolkit has Linux x86_64 wheels only. An image built on an ARM computer
     has no RKLLM venv; the helper refuses with the build service's sentence (build_formats.format_refusal) before it
     looks for one, and no converter runs."""
     from orchestrator.Core.build_formats import build_host_arch, format_refusal
@@ -505,10 +538,10 @@ def test_rkllm_names_the_reason_the_image_has_no_toolkit(image):
     it instead of only 'not found'."""
     venv = image.root / "venv-rkllm-missing"
     venv.mkdir()
-    (venv / "NOT_INSTALLED").write_text("RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only.\n")
+    (venv / "NOT_INSTALLED").write_text("RKLLM-Toolkit ships Linux x86_64 wheels only.\n")
     result = image.run(TARGET_FORMAT="rkllm", RKLLM_PYTHON=venv / "bin" / "python")
     assert result.returncode == 1
-    assert ("ERROR: RKLLM-Toolkit is not in this image: RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only."
+    assert ("ERROR: RKLLM-Toolkit is not in this image: RKLLM-Toolkit ships Linux x86_64 wheels only."
             in result.stderr)
 
 
@@ -561,6 +594,7 @@ def test_rknn_refusals(image, change, message):
 # ones, plus only the new ones below, which it needs for its own job.
 READ_TODAY = {
     "BUILD_CACHE_DIR", "BUILD_SCRATCH_DIR", "TMPDIR", "PYTHONPATH", "LLAMA_CPP_PATH", "RKLLM_PYTHON", "RKNN_PYTHON",
+    "RKLLM_TOOLKITS_DIR", "TOOLKIT_VERSION",   # a format with more than one toolkit version (RKLLM 1.x and 2.x)
     "TARGET_FORMAT", "TARGET_BOARD", "QUANTIZATION", "JOB_TYPE", "MODEL_SOURCE", "MODEL_NAME", "OUTPUT_DIR",
     "USE_IMATRIX", "IMATRIX_PATH", "DATASET_PATH", "MAX_CONTEXT_LENGTH",
 }
@@ -1237,7 +1271,7 @@ def test_the_image_test_reports_a_venv_the_image_cannot_have_and_still_fails_a_m
     entrypoint's test says why and passes. A venv that is missing without that file still fails the test."""
     venv = image.root / "venv-rkllm-missing"
     venv.mkdir()
-    (venv / "NOT_INSTALLED").write_text("RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only.\n")
+    (venv / "NOT_INSTALLED").write_text("RKLLM-Toolkit ships Linux x86_64 wheels only.\n")
     python3 = image.root / "test-python" / "python3"  # the GGUF venv's python3: imports and pip check pass
     python3.parent.mkdir()
     python3.write_text("#!/bin/sh\nexit 0\n")
@@ -1245,7 +1279,7 @@ def test_the_image_test_reports_a_venv_the_image_cannot_have_and_still_fails_a_m
     path = os.pathsep.join([str(python3.parent), image.env()["PATH"]])
     result = entrypoint(image, "test", RKLLM_PYTHON=venv / "bin" / "python", RKNN_PYTHON=None, PATH=path)
     assert result.returncode == 0, result.stdout + result.stderr
-    assert "Not in this image: RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only." in result.stdout
+    assert "Not in this image: RKLLM-Toolkit ships Linux x86_64 wheels only." in result.stdout
     assert "All tests passed." in result.stdout + result.stderr
     (venv / "NOT_INSTALLED").unlink()
     broken = entrypoint(image, "test", RKLLM_PYTHON=venv / "bin" / "python", RKNN_PYTHON=None, PATH=path)

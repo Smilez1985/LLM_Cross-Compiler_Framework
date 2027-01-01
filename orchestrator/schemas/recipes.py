@@ -65,6 +65,10 @@ class DatasetRef(_Strict):
 _TENSOR_TYPE = r"^[a-z0-9_.\\\[\]()|*+?^$-]+=[a-z0-9_]+$"
 
 
+# The line of a toolkit's versions as schemas/targets.py toolkit_line writes it
+_TOOLKIT = r"^\d{1,3}\.x$"
+
+
 class RecipeOptions(_Strict):
     use_imatrix: bool = False
     max_context_length: Optional[int] = Field(default=None, ge=256, le=1_048_576)
@@ -74,6 +78,8 @@ class RecipeOptions(_Strict):
     # llama-quantize's per-tensor types (Core/tensor_types.py, PATTERN=TYPE); a recipe that has them is format 3
     tensor_types: Optional[List[Annotated[str, Field(pattern=_TENSOR_TYPE, max_length=100)]]] = Field(
         default=None, max_length=32)
+    # The line of the format's toolkit ("1.x") where a target offers more than one; a recipe that names it is format 4
+    toolkit: Optional[str] = Field(default=None, pattern=_TOOLKIT)
 
 
 class ArtifactRef(_Strict):
@@ -102,7 +108,8 @@ class RecipeResult(_Strict):
 # The variables of a recipe build (DESIGN "Community, recipes and packs"): what the person may pick in the build menu
 # instead of the recipe's value. The target is not one of them: it is the template itself, and neither is the context
 # length, which the recipe tuned to the board's memory like the target's build code.
-RECIPE_VARIABLES = ("model", "format", "board", "quantization", "use_imatrix", "dataset", "optimization")
+RECIPE_VARIABLES = ("model", "format", "board", "quantization", "use_imatrix", "dataset", "optimization",
+                    "toolkit")
 
 
 class RecipeChoices(_Strict):
@@ -119,11 +126,14 @@ class RecipeChoices(_Strict):
     # The optimization level: the person's choice wins over the recipe's and the board profile's
     # (Core/recipe_optimization.py resolve).
     optimization: Optional[OptimizationName] = None
+    # The line of the format's toolkit, as a build request names it ("1.x", also "1" or its exact version)
+    toolkit: Optional[str] = Field(default=None, pattern=r"^\d{1,3}(\.[x\d]{1,4}){0,3}$")
 
 
 class Recipe(_Strict):
-    # The recipe format: 1, or 2 when options.optimization is set. Which formats this version reads, and the llmcf
-    # version a later one needs, is checked where a recipe is read (Core/recipe_optimization.py read).
+    # The recipe format: 1, or a later one for a later option (Core/recipe_optimization.py format_for). Which formats
+    # this version reads, and the llmcf version a later one needs, is checked where a recipe is read
+    # (Core/recipe_optimization.py read).
     schema_version: int = Field(default=1, ge=1)
     id: str = Field(pattern=_RECIPE_ID)
     model: RecipeModel
@@ -146,7 +156,8 @@ class Recipe(_Strict):
     def check_target(self, capabilities: TargetCapabilities) -> List[str]:
         """Problems of this recipe on the named target (empty: it can be built there)."""
         return capabilities.check_request(self.format, self.board, self.quantization,
-                                          dataset=self.options.dataset is not None, imatrix=self.options.use_imatrix)
+                                          dataset=self.options.dataset is not None, imatrix=self.options.use_imatrix,
+                                          toolkit=self.options.toolkit)
 
     def to_yaml(self) -> str:
         return yaml.safe_dump(self.model_dump(mode="json", exclude_none=True), sort_keys=False, allow_unicode=True)
@@ -183,6 +194,7 @@ class Recipe(_Strict):
             options=RecipeOptions(
                 use_imatrix=bool(info.get("imatrix")), max_context_length=info.get("max_context_length"),
                 tensor_types=list(info.get("tensor_types") or []) or None,
+                toolkit=(info.get("toolkit") or {}).get("line"),
                 dataset=DatasetRef(name=scrub(PurePath(str(dataset["name"])).name), sha256=dataset["sha256"])
                 if dataset else None),
             results=[RecipeResult(artifact=ArtifactRef(file=artifact["file"], size=artifact["bytes"],

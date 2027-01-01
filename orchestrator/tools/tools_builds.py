@@ -91,6 +91,8 @@ class NormalizedOut(BaseModel):
     format: str
     board: Optional[str] = None
     quantization: Optional[str] = None
+    toolkit: Optional[str] = Field(default=None, description="The toolkit version that converts, for a format that "
+                                                             "offers more than one (e.g. RKLLM-Toolkit 2.0.0)")
     optimization: str
     revision: Optional[str] = Field(default=None, description="The commit the build would fetch (Hugging Face)")
     use_imatrix: bool = Field(default=False, description="As the build would run: your choice, else the person's "
@@ -208,7 +210,8 @@ def check_out(plan, decision: Literal["allow", "ask", "deny"], standing: bool) -
         source.token_access, source.parameters = facts.token_access, facts.parameters
     return CheckBuildOut(
         normalized=NormalizedOut(model=plan.model, target=r.target, format=r.format, board=r.board,
-                                 quantization=r.quantization, optimization=plan.optimization,
+                                 quantization=r.quantization, toolkit=getattr(plan, "toolkit", "") or None,
+                                 optimization=plan.optimization,
                                  revision=plan.commit, use_imatrix=bool(r.use_imatrix), dataset=r.dataset_path,
                                  calibration=getattr(plan, "calibration", "") or ""),
         problems=[ProblemOut(code=p.code, message=p.message, next=p.next) for p in plan.problems],

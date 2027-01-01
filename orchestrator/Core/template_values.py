@@ -26,7 +26,11 @@ from orchestrator.utils.said import checked, parts_of, say
 
 KINDS = ("text", "list", "choice", "multi", "bool", "records")
 
-# Help texts of the fields whose model gives none (the SDK needs of orchestrator/schemas/targets.py).
+# The fields that hold records, a table with one row each.
+RECORD_FIELDS = ("runtime_libraries", "vendor_files", "sdk.also")
+
+# Help texts of the fields whose model gives none (the SDK needs of orchestrator/schemas/targets.py; a record's
+# columns by the path of their field).
 EXTRA_HELP = {
     "sdk.toolkit": "The vendor's toolkit that converts, e.g. HailoRT DFC",
     "sdk.version": "Its version, e.g. 3.27.0",
@@ -35,6 +39,8 @@ EXTRA_HELP = {
     "sdk.driver_key": "The probe key of the board's NPU driver version",
     "sdk.driver_min": "The driver's minimum version (below it the build stops)",
     "sdk.driver_recommended": "The driver's recommended version (below it a warning)",
+    "sdk.also": "Further versions a build can choose, one per major version, each installed in the image",
+    "sdk.also.version": "Its version, e.g. 2.9.1",
     "id": "The format's id as builds name it, lower case, e.g. hef",
     "input": "The model formats the converter takes: hf (a Hugging Face model), onnx, gguf",
 }
@@ -86,13 +92,23 @@ def _is_model(annotation: Any) -> TypeGuard[Type[BaseModel]]:
     return isinstance(annotation, type) and issubclass(annotation, BaseModel)
 
 
-def _fields_of(model: Type[BaseModel], prefix: str = "", group: str = "", in_group: bool = False) -> List[FieldSpec]:
+def record_field(path: str) -> Optional[str]:
+    """The records field a path lies in (RECORD_FIELDS), itself included; None for any other path."""
+    return next((f for f in RECORD_FIELDS if path == f or path.startswith(f + ".")), None)
+
+
+def _fields_of(model: Type[BaseModel], prefix: str = "", group: str = "", in_group: bool = False,
+               record: str = "") -> List[FieldSpec]:
+    """`record`: the path of the field whose records `model` describes (the paths stay those of its columns). A mapping
+    is left out: which board takes which types is written into target.yml, as for the format itself."""
     out: List[FieldSpec] = []
     for name, info in model.model_fields.items():
         path = f"{prefix}{name}"
         annotation, optional = _unwrap_optional(info.annotation)
-        help_text = info.description or EXTRA_HELP.get(path, "")
-        help_text = EXTRA_HELP.get(path, help_text) if path in ("id", "input") else help_text
+        if typing.get_origin(annotation) is dict:
+            continue
+        help_text = info.description or EXTRA_HELP.get(f"{record}.{path}" if record else path, "")
+        help_text = EXTRA_HELP.get(path, help_text) if path in ("id", "input") and not record else help_text
         required = info.is_required()
         default = None
         if info.default is not PydanticUndefined and not _is_model(type(info.default)):
@@ -106,7 +122,7 @@ def _fields_of(model: Type[BaseModel], prefix: str = "", group: str = "", in_gro
             (item,) = typing.get_args(annotation) or (str,)
             if _is_model(item):
                 out.append(FieldSpec(path, "records", required, help_text, group=group,
-                                     columns=_fields_of(item), default=[]))
+                                     columns=_fields_of(item, record=path), default=[]))
             elif typing.get_origin(item) is typing.Literal:
                 out.append(FieldSpec(path, "multi", required, help_text, tuple(typing.get_args(item)), [], group))
             else:
@@ -223,7 +239,7 @@ def set_value(values: Dict[str, Any], path: str, value: Any) -> Dict[str, Any]:
         while len(node) <= index:
             node.append({})
         node[index] = value
-    elif value is None or value == [] and path not in ("runtime_libraries", "vendor_files"):
+    elif value is None or value == [] and path not in RECORD_FIELDS:
         node.pop(last, None)
     else:
         node[last] = value
@@ -271,10 +287,7 @@ def _place(loc: Tuple[Any, ...], message: str) -> str:
     parts = [str(p) for p in loc if not str(p).startswith("function-") and p not in ("str", "list")]
     if parts:
         path = ".".join(parts)
-        top = parts[0]
-        if top in ("runtime_libraries", "vendor_files"):
-            return top
-        return path
+        return record_field(path) or path
     for marker, path in _HINTS:
         if marker in message:
             return path
@@ -294,9 +307,10 @@ def field_problems(values: Dict[str, Any]) -> Dict[str, List[str]]:
             message = checked(err)
             loc = tuple(err.get("loc") or ())
             where = _place(loc, message)
-            if loc and str(loc[0]) in ("runtime_libraries", "vendor_files") and len(loc) > 1:
-                message = say("module.check.row", row=int(loc[1]) + 1,
-                              why=say("module.at", where=str(loc[2]), why=message) if len(loc) > 2 else message)
+            inside = loc[where.count(".") + 1:] if where in RECORD_FIELDS else ()   # the row, its column
+            if inside:
+                message = say("module.check.row", row=int(inside[0]) + 1,
+                              why=say("module.at", where=str(inside[1]), why=message) if len(inside) > 1 else message)
             for part in parts_of(message) if not loc else [message]:
                 out.setdefault(_place(loc, part) if not loc else where, []).append(part)
         return out

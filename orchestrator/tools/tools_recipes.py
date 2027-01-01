@@ -73,13 +73,18 @@ class RecipeBuildIn(BaseModel):
     optimization: Optional[Literal["fast", "balanced", "size", "speed", "aggressive"]] = Field(
         default=None, description="Another optimization level; omitted: the recipe's level, else the level of the "
                                   "board's optimization profile")
+    toolkit: Optional[str] = Field(default=None, pattern=r"^\d{1,3}(\.[x\d]{1,4}){0,3}$",
+                                   description="Another version line of the format's toolkit, where the format offers "
+                                               "more than one (e.g. 1.x for rkllm); omitted: the recipe's, or the "
+                                               "newest line when the format is changed")
 
     def choices(self):
         """The variables this call changes (schemas.recipes.RecipeChoices)."""
         from orchestrator.schemas.recipes import RecipeChoices
         return RecipeChoices(model=self.model, revision=self.revision, format=self.format, board=self.board,
                              quantization=self.quantization, use_imatrix=self.use_imatrix,
-                             own_dataset_path=self.own_dataset_path, optimization=self.optimization)
+                             own_dataset_path=self.own_dataset_path, optimization=self.optimization,
+                             toolkit=self.toolkit)
 
 
 def recipe_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_out) -> List[Any]:
@@ -163,6 +168,7 @@ def recipe_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_
         expect = {"model": bound.get("model"), "revision": bound.get("revision"), "target": bound.get("target"),
                   "format": bound.get("format"), "board": bound.get("board"),
                   "quantization": bound.get("quantization"), "optimization": bound.get("optimization"),
+                  "toolkit": bound.get("toolkit"),
                   "recipe_sha256": bound.get("recipe_sha256")}
 
         def start(reservation):
@@ -185,7 +191,7 @@ def recipe_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_
         "Builds with an installed community recipe, a target template: its target and, for every value you leave "
         "out, the recipe's (its Hugging Face model at the recipe's commit, format, board, quantization, importance "
         "matrix, context length, optimization level). model, revision, format, board, quantization, use_imatrix, "
-        "own_dataset_path and optimization change a value; built unchanged, the result is compared with the "
+        "own_dataset_path, optimization and toolkit change a value; built unchanged, the result is compared with the "
         "recipe's reference. Same question and checks as start_build (download size, disk, hardware estimate, "
         "licence, gating, image build). "
         "dataset_path only for the recipe's own calibration file; probe names the board's hardware probe "
@@ -200,6 +206,7 @@ def recipe_tool_specs(registry, service, fields: Dict[str, Any], limits, handle_
                 "format": FieldMeta(list_tool="get_target_capabilities"),
                 "board": FieldMeta(list_tool="get_target_capabilities"),
                 "quantization": FieldMeta(list_tool="get_target_capabilities"),
+                "toolkit": FieldMeta(list_tool="get_target_capabilities"),
                 "own_dataset_path": fields["dataset_path"]},
         examples=({"recipe_id": "qwen2.5-0.5b-instruct-rk3588-gguf-q4_k_m"},
                   {"recipe_id": "qwen2.5-0.5b-instruct-rk3588-gguf-q4_k_m", "quantization": "Q8_0"}),

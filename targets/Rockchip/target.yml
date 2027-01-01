@@ -115,6 +115,9 @@ build_preload:
     - requirements: ["torch==2.6.0", "torchvision==0.21.0"]
       index_url: "https://download.pytorch.org/whl/cpu"
       platforms: ["linux/amd64"]
+    - requirements: ["rkllm-toolkit @ https://raw.githubusercontent.com/airockchip/rknn-llm/release-v2.0.0/rkllm-toolkit/packages/rkllm_toolkit-2.0.0-cp311-cp311-linux_x86_64.whl#sha256=6e81df8a1677c70b1af8bcdf7b72504c4c32c3dd55ca2ffb401c920e8dd51afc"]
+      extra_index_urls: ["https://download.pytorch.org/whl/cpu"]
+      platforms: ["linux/amd64"]
     - requirements: ["rkllm-toolkit @ https://raw.githubusercontent.com/airockchip/rknn-llm/release-v1.3.1/rkllm-toolkit/packages/rkllm_toolkit-1.3.1-cp311-cp311-linux_x86_64.whl#sha256=ce58a734bf50289e059c31a057dc494fb43d8a791acb002c60f02145c3c39b71"]
       extra_index_urls: ["https://download.pytorch.org/whl/cpu"]
       platforms: ["linux/amd64"]
@@ -332,11 +335,11 @@ capabilities:
     rkllm:
       label: "RKLLM (Rockchip NPU, LLMs)"
       input: [hf]
-      quantizations: [w8a8, w8a8_g128, w8a8_g256, w8a8_g512, w4a16, w4a16_g32, w4a16_g64, w4a16_g128]
+      quantizations: [w8a8, w8a8_g128, w8a8_g256, w8a8_g512, w4a8, w4a16, w4a16_g32, w4a16_g64, w4a16_g128]
       default_quantization: w8a8
       boards: [rk3588, rk3576]
       board_quantizations:
-        rk3588: [w8a8, w8a8_g128, w8a8_g256, w8a8_g512]
+        rk3588: [w8a8, w8a8_g128, w8a8_g256, w8a8_g512, w4a8, w4a16]
         rk3576: [w4a16, w4a16_g32, w4a16_g64, w4a16_g128, w8a8]
       board_default_quantization:
         rk3588: w8a8
@@ -344,11 +347,25 @@ capabilities:
       dataset: optional
       dataset_kind: text
       aliases: {int8: w8a8, q8: w8a8, q8_0: w8a8, int4: w4a16, q4: w4a16, q4_0: w4a16, q4_k_m: w4a16}   # rkllm_module.sh
-      notes: "RKLLM-Toolkit 1.3.1. RK3566/RK3568 are not supported by RKLLM; use GGUF there."
+      notes: >-
+        RKLLM-Toolkit 2.0.0, or 1.3.1 for a board with the 1.x runtime: a model runs only with a runtime of its own
+        line. RK3566/RK3568 are not supported by RKLLM; use GGUF there.
       # What the result needs on the board (the pre-flight check before a build, Core/consistency_manager.py): the
-      # board's runtime (librkllmrt) at least the toolkit's version; no NPU driver minimum is declared, since no
-      # source the framework checked names one for RKLLM.
-      sdk: {toolkit: "RKLLM-Toolkit", version: "1.3.1", runtime_key: RKLLM_RUNTIME_VERSION, runtime_name: "librkllmrt"}
+      # board's runtime (librkllmrt) at least the toolkit's version. A build takes 2.0.0 unless the person picks the
+      # line 1.x; both are in the image (keep them in step with the Dockerfile), and only 2.x has 4-bit weights on the
+      # RK3588. The driver is the one the manuals of both versions name; below it is a warning, no stop: no board was
+      # measured with an older one.
+      sdk:
+        toolkit: "RKLLM-Toolkit"
+        version: "2.0.0"
+        runtime_key: RKLLM_RUNTIME_VERSION
+        runtime_name: "librkllmrt"
+        driver_key: RKNPU_DRIVER_VERSION
+        driver_recommended: "0.9.8"
+        also:
+          - version: "1.3.1"
+            board_quantizations:
+              rk3588: [w8a8, w8a8_g128, w8a8_g256, w8a8_g512]
     rknn:
       label: "RKNN (Rockchip NPU, ONNX vision/audio models)"
       input: [onnx]

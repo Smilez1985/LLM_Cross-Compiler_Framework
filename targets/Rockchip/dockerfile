@@ -3,8 +3,10 @@
 #
 # Toolchains, each in its own venv because their pins conflict:
 #   /opt/venv        llama.cpp GGUF conversion (convert_hf_to_gguf.py, torch 2.11 CPU)
-#   /opt/venv-rkllm  RKLLM-Toolkit (torch 2.6, transformers 5.8); an x86_64 build computer only (its wheels are
+#   /opt/venv-rkllm  RKLLM-Toolkit 2.x (torch 2.6, transformers 5.8); an x86_64 build computer only (its wheels are
 #                    linux_x86_64): on another one the folder holds NOT_INSTALLED with the reason
+#   /opt/rkllm-toolkits/<version>  RKLLM-Toolkit 1.x without a venv of its own: it needs the same packages as 2.x, so
+#                    rkllm_module.sh puts its folder before the venv's toolkit when a build chose the line 1.x
 #   /opt/venv-rknn   RKNN-Toolkit2 (torch <= 2.4); x86_64 and arm64 (its wheels exist for both)
 # Debian Bookworm (Python 3.11) because the Rockchip wheels exist only for cp310-cp312.
 #
@@ -20,8 +22,11 @@ FROM debian:bookworm-slim AS builder
 
 # Parallel compile jobs; empty = all cores (the framework lowers it after an out-of-memory build).
 ARG BUILD_JOBS=
-ARG RKLLM_VERSION=1.3.1
-ARG RKLLM_WHEEL_SHA256=ce58a734bf50289e059c31a057dc494fb43d8a791acb002c60f02145c3c39b71
+ARG RKLLM_VERSION=2.0.0
+ARG RKLLM_WHEEL_SHA256=6e81df8a1677c70b1af8bcdf7b72504c4c32c3dd55ca2ffb401c920e8dd51afc
+# The older line: its models run on boards with a 1.x runtime, which loads no 2.x model (and the other way round)
+ARG RKLLM_1X_VERSION=1.3.1
+ARG RKLLM_1X_WHEEL_SHA256=ce58a734bf50289e059c31a057dc494fb43d8a791acb002c60f02145c3c39b71
 ARG RKNN_TOOLKIT2_VERSION=2.3.2
 
 ENV DEBIAN_FRONTEND=noninteractive
@@ -122,7 +127,7 @@ RUN if [ -n "${PIP_INDEX_URL:-}" ]; then sed -i '/^[[:space:]]*--extra-index-url
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 
 # --- RKLLM venv (LLMs on the RK3588/RK3576 NPU) ---
-# RKLLM-Toolkit ships Linux x86_64 wheels only (rknn-llm release-v1.3.1, rkllm-toolkit/packages). An image built on
+# RKLLM-Toolkit ships Linux x86_64 wheels only (rknn-llm release-v2.0.0, rkllm-toolkit/packages). An image built on
 # another computer has no RKLLM venv: /opt/venv-rkllm/NOT_INSTALLED gives the reason, the entrypoint's test reports it,
 # rkllm_module.sh refuses with it, and the build service refuses RKLLM there before a build starts
 # (build_formats.format_refusal). The CPU-only PyTorch wheels come from the PyTorch index (TORCH_PIP_URL) and the wheel
@@ -135,7 +140,7 @@ RUN set -eu; \
     arch="$(dpkg --print-architecture)"; \
     if [ "${arch}" != amd64 ]; then \
         mkdir -p /opt/venv-rkllm; \
-        echo "RKLLM-Toolkit ${RKLLM_VERSION} ships Linux x86_64 wheels only, and this build computer is ${arch}: build GGUF here (it converts natively), or build RKLLM on an x86_64 computer." \
+        echo "RKLLM-Toolkit ships Linux x86_64 wheels only, and this build computer is ${arch}: build GGUF here (it converts natively), or build RKLLM on an x86_64 computer." \
             > /opt/venv-rkllm/NOT_INSTALLED; \
         cat /opt/venv-rkllm/NOT_INSTALLED; \
     else \
@@ -153,6 +158,27 @@ RUN set -eu; \
                 "rkllm-toolkit @ ${RKLLM_PIP_URL}/release-v${RKLLM_VERSION}/rkllm-toolkit/packages/${wheel}#sha256=${RKLLM_WHEEL_SHA256}"; \
         fi; \
         /opt/venv-rkllm/bin/python -c "from rkllm.api import RKLLM; RKLLM(); print('RKLLM toolkit ok')"; \
+    fi
+
+# --- RKLLM-Toolkit 1.x beside it: the package alone, in a folder of its own (the venv above has what it needs) ---
+RUN set -eu; \
+    folder="/opt/rkllm-toolkits/${RKLLM_1X_VERSION}"; \
+    mkdir -p /opt/rkllm-toolkits; \
+    if [ ! -f /opt/venv-rkllm/NOT_INSTALLED ]; then \
+        wheel="rkllm_toolkit-${RKLLM_1X_VERSION}-cp311-cp311-linux_x86_64.whl"; \
+        if [ -n "${PIP_INDEX_URL:-}${PIP_FIND_LINKS:-}" ]; then \
+            /opt/venv-rkllm/bin/pip download --no-deps --only-binary=:all: --dest /tmp/rkllm "rkllm-toolkit==${RKLLM_1X_VERSION}"; \
+            printf '%s  %s\n' "${RKLLM_1X_WHEEL_SHA256}" "/tmp/rkllm/${wheel}" | sha256sum -c -; \
+            /opt/venv-rkllm/bin/pip install --no-deps --target "${folder}" "/tmp/rkllm/${wheel}"; \
+            rm -rf /tmp/rkllm; \
+        else \
+            /opt/venv-rkllm/bin/pip install --no-deps --target "${folder}" \
+                "rkllm-toolkit @ ${RKLLM_PIP_URL}/release-v${RKLLM_1X_VERSION}/rkllm-toolkit/packages/${wheel}#sha256=${RKLLM_1X_WHEEL_SHA256}"; \
+        fi; \
+        [ "$(cat "${folder}/rkllm/VERSION")" = "${RKLLM_1X_VERSION}" ]; \
+        PYTHONPATH="${folder}" /opt/venv-rkllm/bin/python -c "from rkllm.api import RKLLM; RKLLM(); \
+import rkllm; assert rkllm.__file__.startswith('${folder}/'), rkllm.__file__"; \
+        echo "RKLLM toolkit ${RKLLM_1X_VERSION} ok"; \
     fi
 
 # --- RKNN venv (vision/voice models via ONNX on the NPU) ---
@@ -273,10 +299,12 @@ RUN if [ -n "${APT_PRELOAD:-}" ]; then sh /tmp/llmcf-apt/llmcf-apt.sh restore; f
 COPY --from=builder /usr/src/llama.cpp /usr/src/llama.cpp
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /opt/venv-rkllm /opt/venv-rkllm
+COPY --from=builder /opt/rkllm-toolkits /opt/rkllm-toolkits
 COPY --from=builder /opt/venv-rknn /opt/venv-rknn
 ENV VIRTUAL_ENV=/opt/venv
 ENV PATH="${VIRTUAL_ENV}/bin:${PATH}"
 ENV RKLLM_PYTHON=/opt/venv-rkllm/bin/python
+ENV RKLLM_TOOLKITS_DIR=/opt/rkllm-toolkits
 ENV RKNN_PYTHON=/opt/venv-rknn/bin/python
 
 # --- Framework modules and user ---

@@ -163,14 +163,15 @@ def format_problem(fmt: Optional[str], found: Iterable[TargetFormats], target: s
 # board's CPU). The conversion runs on the build computer: a vendor toolkit without wheels for its architecture is
 # refused there with the reason. One function decides (format_refusal); probe_formats, the Builder tab and the build
 # service read it. Facts, checked against the airockchip repositories on 2026-10-23 and again for this rule:
-# rkllm-toolkit 1.3.1 ships rkllm_toolkit-1.3.1-cp310/cp311/cp312-linux_x86_64 wheels only (rknn-llm, release-v1.3.1,
-# rkllm-toolkit/packages); its README's "Support Platform" lists the RK3588, RK3576, RK3562 and RV1126B series, not
-# the RK3566 or RK3568. rknn-toolkit2 ships x86_64 and arm64 wheels (rknn-toolkit2/packages/x86_64 and /arm64; on
-# PyPI, 2.3.2 has manylinux x86_64 and aarch64 wheels), so RKNN converts natively on an ARM build computer.
+# rkllm-toolkit 1.3.1 and 2.0.0 ship cp310/cp311/cp312 linux_x86_64 wheels only (rknn-llm, release-v1.3.1 and
+# release-v2.0.0, rkllm-toolkit/packages); the README's "Support Platform" lists the RK3588, RK3576, RK3562 and
+# RV1126B series, not the RK3566 or RK3568. rknn-toolkit2 ships x86_64 and arm64 wheels (rknn-toolkit2/packages/x86_64
+# and /arm64; on PyPI, 2.3.2 has manylinux x86_64 and aarch64 wheels), so RKNN converts natively on an ARM build
+# computer.
 
 # Format -> the NPU vendor whose NPU runs it (NPU_VENDOR of the probe schema)
 NPU_FORMATS = {"rkllm": "rockchip", "rknn": "rockchip"}
-# The SoCs RKLLM-Toolkit 1.3.1 converts for
+# The SoCs RKLLM-Toolkit converts for (the same in 1.3.1 and 2.0.0)
 RKLLM_SOCS = ("rk3588", "rk3576", "rk3562", "rv1126b")
 # Format -> (the one build-computer architecture its toolkit has wheels for, the text key that says so)
 SINGLE_ARCH_FORMATS = {"rkllm": ("x86_64", "chk.format.rkllm_wheels")}

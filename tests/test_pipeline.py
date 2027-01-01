@@ -324,6 +324,17 @@ class TestOrchestration:
         assert state.status.name == "COMPLETED"
         assert (config.target_board, config.target_format, config.quantization) == ("rk3588", ModelFormat.RKLLM, "w4a16")
 
+    def test_models_of_two_toolkit_lines_get_folders_of_their_own(self, orchestrator, tmp_path):
+        """RKLLM 1.x and 2.x (DESIGN round 175): a model runs only with a runtime of its line, so both stay side by
+        side; a format with one toolkit version keeps the type alone."""
+        for number, (line, version) in enumerate((("2.x", "2.0.0"), ("1.x", "1.3.1"), (None, None))):
+            chosen = {"name": "RKLLM-Toolkit", "line": line, "version": version} if line else None
+            self.run(orchestrator, self.make_request(tmp_path, request_id=f"r{number}", toolkit=chosen,
+                                                     quantization_options=["w8a8"]))
+        configs = orchestrator.build_engine.configs
+        assert [Path(c.output_dir).name for c in configs] == ["w8a8-rkllm2", "w8a8-rkllm1", "w8a8"]
+        assert [(c.toolkit or {}).get("version") for c in configs] == ["2.0.0", "1.3.1", None]
+
     def test_imatrix_is_dropped_for_npu_formats(self, orchestrator, tmp_path):
         state = self.run(orchestrator, self.make_request(tmp_path, use_imatrix=True))
         assert orchestrator.build_engine.configs[0].use_imatrix is False

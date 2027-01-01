@@ -88,7 +88,7 @@ class TestRecipeSchema:
         assert Recipe.model_validate(recipe_data()).check_target(rockchip()) == []
         missing_format = Recipe.model_validate(recipe_data(format="tflite"))
         assert "not available" in missing_format.check_target(rockchip())[0]
-        bad_quant = Recipe.model_validate(recipe_data(quantization="Q4_K_M"))
+        bad_quant = Recipe.model_validate(recipe_data(quantization="w4a16_g128"))
         assert any("not supported" in p for p in bad_quant.check_target(rockchip()))
 
 

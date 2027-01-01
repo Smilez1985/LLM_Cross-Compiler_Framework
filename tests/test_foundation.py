@@ -55,9 +55,9 @@ class TestCapabilities:
 
     @pytest.mark.parametrize("fmt, board, quant, kwargs, problem", [
         ("rkllm", "rk3566", None, {}, "does not run on rk3566"),
-        ("rkllm", "rk3588", "w4a16", {}, "not supported for rkllm on rk3588"),
+        ("rkllm", "rk3588", "w4a16_g128", {}, "not supported for rkllm on rk3588"),
         ("gguf", "rk3566", "IQ2_XS", {}, "needs an importance matrix"),
-        ("rkllm", "rk3588", "w4a16", {}, "not supported for rkllm on rk3588"),
+        ("rkllm", "rk3588", "w4a16_g128", {}, "not supported for rkllm on rk3588"),
         ("rknn", "rk3588", "i8", {}, "needs a calibration dataset"),
         ("tflite", None, None, {}, "not available"),
         ("rkllm", "rk3576", "w4a16", {"imatrix": True, "dataset": True}, "not used by the rkllm"),
@@ -144,8 +144,8 @@ class TestBuildService:
     def test_single_board_formats_fill_the_board(self, service, tmp_path):
         caps = service.capabilities("Rockchip")
         assert len(caps.boards_for("rkllm")) == 2  # needs an explicit board
-        with pytest.raises(ValueError, match="w4a16"):
-            service.start_build(self.request(format="rkllm", board="rk3588", quantization="w4a16"))
+        with pytest.raises(ValueError, match="w4a16_g32"):
+            service.start_build(self.request(format="rkllm", board="rk3588", quantization="w4a16_g32"))
 
     @pytest.mark.parametrize("model", ["../../etc/passwd", "not a repo", "/etc"])
     def test_bad_model_sources_are_refused(self, service, model):
@@ -327,7 +327,8 @@ class TestBuilderTabCapabilities:
         assert boards == ["rk3588", "rk3588", "rk3588", "rk3588", "rk3576"]
         self.select(tab.board_combo, "rk3588")
         quants = [tab.quant_combo.itemText(i) for i in range(tab.quant_combo.count())]
-        assert "w4a16" not in quants and tab.quant_combo.currentText() == "w8a8"
+        assert {"w4a8", "w4a16"} <= set(quants) and "w4a16_g32" not in quants
+        assert tab.quant_combo.currentText() == "w8a8"
         assert not tab.chk_imatrix.isEnabled()
 
     def test_gguf_default_follows_the_board(self, tab):

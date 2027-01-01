@@ -102,7 +102,16 @@ jobs:
           docker run --rm --pull never --entrypoint python3 llm-framework/rockchip:ci \
             -c "import torch, transformers, gguf; print('gguf venv ok')"
           docker run --rm --pull never --entrypoint /opt/venv-rkllm/bin/python llm-framework/rockchip:ci \
-            -c "from rkllm.api import RKLLM; print('rkllm venv ok')"
+            -c "import rkllm; from rkllm.api import RKLLM; print('rkllm venv ok', rkllm.__file__)"
+          # RKLLM-Toolkit 1.x runs from a folder of its own with the venv's packages
+          docker run --rm --pull never --entrypoint sh llm-framework/rockchip:ci -euc '
+            for folder in "$RKLLM_TOOLKITS_DIR"/1.*; do
+              PYTHONPATH="$folder" "$RKLLM_PYTHON" -c "
+          import sys, rkllm
+          from rkllm.api import RKLLM
+          print(rkllm.__file__)
+          sys.exit(not rkllm.__file__.startswith(sys.argv[1]))" "$folder/"
+            done'
           docker run --rm --pull never --entrypoint /opt/venv-rknn/bin/python llm-framework/rockchip:ci \
             -c "from rknn.api import RKNN; print('rknn venv ok')"
 

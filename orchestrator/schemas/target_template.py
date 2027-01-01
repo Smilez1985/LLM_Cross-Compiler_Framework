@@ -252,7 +252,7 @@ class FormatVariables(BaseModel):
         if self.notes:
             cap["notes"] = self.notes
         if self.sdk is not None:
-            cap["sdk"] = self.sdk.model_dump(exclude_none=True)
+            cap["sdk"] = {k: v for k, v in self.sdk.model_dump(exclude_none=True).items() if v != []}
         if self.quantize_on == "gpu":
             cap.update({"quantize_on": "gpu", "gpu_memory": self.gpu_memory or "model"})
         return cap
@@ -557,9 +557,9 @@ PRESETS: Dict[str, Dict[str, Any]] = {
                      "runtime_name": "librknnrt"}},
     "rkllm": {"id": "rkllm", "label": "RKLLM (Rockchip NPU, LLMs)",
               "converter": {"command": "modules/rkllm_module.sh"}, "input": ["hf"], "output_extension": "rkllm",
-              "quantizations": ["w8a8", "w8a8_g128", "w8a8_g256", "w8a8_g512", "w4a16", "w4a16_g32", "w4a16_g64",
-                                "w4a16_g128"], "default_quantization": "w8a8",
-              "sdk": {"toolkit": "RKLLM-Toolkit", "version": "1.3.1", "runtime_key": "RKLLM_RUNTIME_VERSION",
+              "quantizations": ["w8a8", "w8a8_g128", "w8a8_g256", "w8a8_g512", "w4a8", "w4a16", "w4a16_g32",
+                                "w4a16_g64", "w4a16_g128"], "default_quantization": "w8a8",
+              "sdk": {"toolkit": "RKLLM-Toolkit", "version": "2.0.0", "runtime_key": "RKLLM_RUNTIME_VERSION",
                       "runtime_name": "librkllmrt"}},
 }
 

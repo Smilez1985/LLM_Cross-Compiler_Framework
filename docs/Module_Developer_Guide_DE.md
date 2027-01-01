@@ -751,6 +751,7 @@ Je Format:
 | `dataset` | Kalibrierdaten: `none`, `optional` oder `required`. |
 | `dataset_kind` | `text` (eine Textdatei) oder `sample_list` (eine Liste von Beispieleingaben, wie RKNN sie nutzt). |
 | `dataset_required_for` | Typen, die einen Datensatz brauchen, auch wenn `dataset` auf `optional` steht. |
+| `sdk` | Was das Ergebnis auf dem Board braucht, für die Prüfung vor dem Build: `toolkit` und `version`, die Schlüssel der Probe `runtime_key` und `driver_key`, `driver_min` (darunter hält der Build an) und `driver_recommended` (eine Warnung). `also` nennt weitere Versionen des Toolkits, die das Image hat, eine je Hauptversion, mit `board_quantizations`, wo ihre Typen abweichen; die Person wählt dann die Reihe (`--toolkit`), und die Skripte bekommen ihre Version als `TOOLKIT_VERSION`. |
 | `aliases` | Andere Schreibweisen, die deine Skripte annehmen, etwa `{INT8: Q8_0}`; ohne Beachtung der Groß- und Kleinschreibung verglichen. Jeder Alias muss auf einen aufgeführten Typ zeigen. |
 | `notes` | Kurzer Hinweis für Benutzer und für Ditto. |
 
@@ -777,7 +778,8 @@ Mit dem Rockchip-Block:
 | Auftrag | Ergebnis |
 |---|---|
 | `-f gguf -b RK3566` | Board `rk3566`, Quantisierung `Q4_0` (Vorgabe des Boards) |
-| `-f rkllm -q int4` | Board `rk3588` (Standard-Board), Quantisierung `w4a16` (Alias), dann abgelehnt: „Quantization 'w4a16' is not supported for rkllm on rk3588 (allowed: w8a8, w8a8_g128, w8a8_g256, w8a8_g512).“ |
+| `-f rkllm -q int4` | Board `rk3588` (Standard-Board), Quantisierung `w4a16` (Alias), RKLLM-Toolkit 2.0.0 |
+| `-f rkllm -q int4 --toolkit 1.x` | abgelehnt: „Quantization 'w4a16' is not supported for rkllm on rk3588 with the toolkit 1.x (allowed: w8a8, w8a8_g128, w8a8_g256, w8a8_g512); the toolkit 2.x has it.“ |
 | `-f gguf -b rk3566 -q IQ2_XS` ohne IMatrix | abgelehnt: „IQ2_XS needs an importance matrix: enable IMatrix.“ |
 
 **Die Formate folgen der Probe des Boards.** Nach den Capabilities prüft ein Urteil (`format_refusal` in
@@ -787,9 +789,9 @@ ab, und der Builder-Tab bietet nur die übrigen Formate an (`probe_formats`):
 
 - Ein NPU-Format (RKLLM, RKNN) nur, wenn die Probe die Rockchip-NPU zeigt (`SUPPORTS_RKNN=ON`); ohne sie GGUF, das auf
   der CPU des Boards läuft.
-- RKLLM nur für RK3588, RK3576, RK3562 und RV1126B (RKLLM-Toolkit 1.3.1); ein RK3566 oder RK3568 wird mit dem Grund
+- RKLLM nur für RK3588, RK3576, RK3562 und RV1126B (RKLLM-Toolkit 1.3.1 und 2.0.0); ein RK3566 oder RK3568 wird mit dem Grund
   abgelehnt.
-- RKLLM nur auf einem x86_64-Build-Rechner (RKLLM-Toolkit 1.3.1 liefert nur Wheels für Linux x86_64); auf einem
+- RKLLM nur auf einem x86_64-Build-Rechner (RKLLM-Toolkit liefert nur Wheels für Linux x86_64); auf einem
   ARM-Build-Rechner wird es mit dem Grund abgelehnt und GGUF angeboten. GGUF und RKNN (rknn-toolkit2 2.3.2 hat
   aarch64-Wheels) wandeln dort nativ um.
 
@@ -888,7 +890,8 @@ Was das Image bieten muss (siehe `targets/Rockchip/dockerfile`):
   oder Commits, exakte pip-Versionen und SHA256-Prüfungen für heruntergeladene Dateien (wie `RKLLM_WHEEL_SHA256` für
   das RKLLM-Wheel).
 - **Ein venv je Werkzeugkette**, wenn sich ihre Abhängigkeiten widersprechen (Rockchip: `/opt/venv`,
-  `/opt/venv-rkllm`, `/opt/venv-rknn`).
+  `/opt/venv-rkllm`, `/opt/venv-rknn`). Eine zweite Version eines Toolkits mit denselben Abhängigkeiten braucht kein
+  venv: Ihr Paket allein kommt in einen Ordner, der im Python-Pfad zuerst steht (Rockchip: `/opt/rkllm-toolkits/1.3.1`).
 - **Bauwerkzeuge in einer Builder-Stufe.** Das Image von Rockchip ist ein Multi-Stage-Build: Die Stufe `builder` holt
   und baut die Werkzeuge von llama.cpp und installiert die venvs mit jeder Festlegung; die letzte Stufe kopiert die
   venvs und den Quellbaum mit `build/bin` an dieselben Pfade und installiert nur, was die Build-Stufen ausführen
@@ -1155,6 +1158,7 @@ Umgebungsvariablen, die die Engine setzt:
 | `TARGET_ARCH` | die Target-ID |
 | `MODEL_TASK`, `OPTIMIZATION_LEVEL`, `BUILD_ID` | Aufgabe (Vorgabe `LLM`), Optimierungsstufe (`fast`, `balanced`, `size`, `speed`, `aggressive`; die Rockchip-Skripte werten sie nicht aus), Build-ID |
 | `MAX_CONTEXT_LENGTH` | nur, wenn für den Build gesetzt |
+| `TOOLKIT_VERSION` | die gewählte Version des Toolkits, nur bei einem Format mit mehr als einer (`sdk.also`) |
 | `MODEL_REVISION` | der Hugging-Face-Commit des bereitgestellten Modells (nicht bei einem lokalen Modell); Teil der Prüfsumme fürs Fortsetzen |
 | `USE_IMATRIX`, `IMATRIX_PATH` | Build-Stufe: `1` und der Pfad von `imatrix.dat`, wenn eine Importance-Matrix berechnet wurde |
 | `DATASET_PATH` | Kalibrierdatensatz, wenn der Build einen nutzt |

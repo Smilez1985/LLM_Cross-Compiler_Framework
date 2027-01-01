@@ -1085,7 +1085,7 @@ def test_the_disk_and_memory_of_a_build_read_in_german(tmp_path):
     assert in_language(format_refusal("rkllm", board="rk3566"), "de").endswith(
         "nicht für RK3566: Dort läuft ein LLM auf der CPU, baue also GGUF.")
     assert in_language(format_refusal("rkllm", host_arch="arm64"), "de").startswith(
-        "RKLLM-Toolkit 1.3.1 gibt es nur mit Wheels für Linux x86_64, und dieser Build-Computer ist arm64:")
+        "RKLLM-Toolkit gibt es nur mit Wheels für Linux x86_64, und dieser Build-Computer ist arm64:")
 
 
 def test_the_question_about_a_modules_cmake_options_reads_in_german(tmp_path):

@@ -138,8 +138,8 @@ Ein Build läuft in diesen Schritten; jeder wird protokolliert:
    die die Matrix verlangt, endet der Build mit einem Fehler.
 2. **Vorbereiten:** den Kalibrierungsdatensatz prüfen (er bleibt nur dort, wo der Build ihn nutzt: GGUF mit
    Importance Matrix, RKLLM, RKNN `i8`).
-3. **Image bauen:** das Docker-Image des Targets mit allen Toolkits (llama.cpp v0.6.0, RKLLM-Toolkit 1.3.1,
-   RKNN-Toolkit2 2.3.2, jedes in einer eigenen Python-Umgebung). BuildKit wird genutzt, wenn vorhanden, und bei
+3. **Image bauen:** das Docker-Image des Targets mit allen Toolkits (llama.cpp v0.6.0, RKLLM-Toolkit 2.0.0
+   und 1.3.1, RKNN-Toolkit2 2.3.2, in eigenen Python-Umgebungen). BuildKit wird genutzt, wenn vorhanden, und bei
    einem Fehler wird die echte Ursache gemeldet. Spätere Builds nutzen Dockers Build-Cache. Die
    Konvertierungswerkzeuge von llama.cpp ([unten](#konvertierungswerkzeuge-abgestimmt-auf-den-build-rechner))
    entstehen in diesem Schritt aus dem festgelegten Commit mit den Optionen des Build-Rezepts für diesen Rechner.
@@ -4811,22 +4811,21 @@ signierten Index und verlassen diesen Rechner nur als lokale Datei, die du selbs
 - **`start_recipe_build`** (lokal schreiben): baut mit einem installierten Rezept als Target-Vorlage: sein Target und
   für jeden Wert, den der Client weglässt, den des Rezepts (sein Hugging-Face-Modell beim Commit des Rezepts, Format,
   Board, Quantisierung, Importance-Matrix, Optimierungsstufe, sonst die Stufe des Board-Profils; die Kontextlänge ist
-  immer die des Rezepts). `model`, `revision`, `format`, `board`, `quantization`, `use_imatrix`, `own_dataset_path`
-  und `optimization` ändern einen Wert; die Frage nennt die Stufe und ob sie die des Rezepts ist, listet, was
-  geändert ist („nichts“ für das Rezept wie festgelegt, dessen Ergebnis mit seiner Referenz verglichen wird), und die
-  Referenzergebnisse des Rezepts. Es geht denselben zweistufigen Weg wie `start_build` (die Frage zeigt das Rezept, ob das
-  installierte Target das ist, mit dem das Rezept entstand, seine Importance-Matrix und Kontextlänge, den Commit,
-  die Downloadgröße, das Laufwerk, die
-  Hardware-Schätzung, Lizenz, Zugangsbeschränkung und Image-Build; dieselbe Speicherreservierung und dieselben
-  Kontingente). `probe` nennt die Hardware-Probe des Boards wie bei `start_build` (vor der Frage geprüft; ohne sie
-  die neueste gespeicherte Probe eines Boards des SoC des Rezepts). `dataset_path` nur für die eigene
-  Kalibrierdatei des Rezepts, und dann muss es genau diese
-  Datei sein (sha256; eine eigene Datei des Clients ist `own_dataset_path`): Der Build kopiert die Datei in seinen eigenen Ordner, während er sie hasht, und benutzt nur
-  diese Kopie, sodass eine nach der Frage ausgetauschte Datei nie benutzt wird. Ein nach der Frage in irgendeinem
-  Feld geändertes Rezept wird nicht gebaut. „Ja, und nicht mehr fragen“ hat den
-  Umfang von `start_build`; ein unter einem Dauerauftrag installiertes Rezept ist erst abgedeckt, nachdem du einen
-  Build davon bestätigt hast. Die Ressource `lcf://packs/index` zeigt den zwischengespeicherten Index und die
-  installierten Packs (wie `list_packs`, nie aktualisiert).
+  immer die des Rezepts). `model`, `revision`, `format`, `board`, `quantization`, `use_imatrix`, `own_dataset_path`,
+  `optimization` und `toolkit` ändern einen Wert; die Frage nennt die Stufe und ob sie die des Rezepts ist, listet,
+  was geändert ist („nichts“ für das Rezept wie festgelegt, dessen Ergebnis mit seiner Referenz verglichen wird), und
+  die Referenzergebnisse des Rezepts. Es geht denselben zweistufigen Weg wie `start_build` (die Frage zeigt das
+  Rezept, ob das installierte Target das ist, mit dem das Rezept entstand, seine Importance-Matrix und Kontextlänge,
+  den Commit, die Downloadgröße, das Laufwerk, die Hardware-Schätzung, Lizenz, Zugangsbeschränkung und Image-Build;
+  dieselbe Speicherreservierung und dieselben Kontingente). `probe` nennt die Hardware-Probe des Boards wie bei
+  `start_build` (vor der Frage geprüft; ohne sie die neueste gespeicherte Probe eines Boards des SoC des Rezepts).
+  `dataset_path` nur für die eigene Kalibrierdatei des Rezepts, und dann muss es genau diese Datei sein (sha256; eine
+  eigene Datei des Clients ist `own_dataset_path`): Der Build kopiert die Datei in seinen eigenen Ordner, während er
+  sie hasht, und benutzt nur diese Kopie, sodass eine nach der Frage ausgetauschte Datei nie benutzt wird. Ein nach
+  der Frage in irgendeinem Feld geändertes Rezept wird nicht gebaut. „Ja, und nicht mehr fragen“ hat den Umfang von
+  `start_build`; ein unter einem Dauerauftrag installiertes Rezept ist erst abgedeckt, nachdem du einen Build davon
+  bestätigt hast. Die Ressource `lcf://packs/index` zeigt den zwischengespeicherten Index und die installierten Packs
+  (wie `list_packs`, nie aktualisiert).
 - **`export_pack`** (lokal schreiben, immer gefragt, nie „nicht mehr fragen“): ein Target- (über die Target-ID),
   Rezept- (über die `artifact_id` eines fertigen Builds) oder Wissens-Pack, mit Datenschutz-Bereinigung und mit
   deinem Community-Schlüssel signiert, nach `community/contributions/`. Die erste Zeile der Frage sagt „Creates a pack

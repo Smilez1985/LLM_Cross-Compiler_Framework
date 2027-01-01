@@ -38,6 +38,9 @@ TEXTS = {
         "module.field.sdk.driver_key": "The probe key of the board's NPU driver version",
         "module.field.sdk.driver_min": "The driver's minimum version (below it the build stops)",
         "module.field.sdk.driver_recommended": "The driver's recommended version (below it a warning)",
+        "module.field.sdk.also":
+            "Further versions a build can choose, one per major version, each installed in the image",
+        "module.field.sdk.also.version": "Its version, e.g. 2.9.1",
         "module.field.vendor_files":
             "Vendor files that may not be passed on: the person fetches them under their own licence acceptance",
         "module.field.vendor_files.name":
@@ -105,6 +108,8 @@ TEXTS = {
         "module.field.sdk.driver_key": "Der Schlüssel der Probe für die Version des NPU-Treibers auf dem Board",
         "module.field.sdk.driver_min": "Die Mindestversion des Treibers (darunter hält der Build an)",
         "module.field.sdk.driver_recommended": "Die empfohlene Version des Treibers (darunter kommt eine Warnung)",
+        "module.field.sdk.also": "Weitere Versionen zur Wahl, je Hauptversion eine, jede im Image installiert",
+        "module.field.sdk.also.version": "Ihre Version, z. B. 2.9.1",
         "module.field.vendor_files": (
             "Hersteller-Dateien, die nicht weitergegeben werden dürfen: Du holst sie mit deiner eigenen Zustimmung "
             "zur Lizenz"),

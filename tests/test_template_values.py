@@ -11,8 +11,8 @@ from types import SimpleNamespace
 import pytest
 import yaml
 
-from orchestrator.Core.template_values import (apply_sets, catalogue_text, field_by_path, field_problems,
-                                               format_fields, missing_required)
+from orchestrator.Core.template_values import (RECORD_FIELDS, apply_sets, catalogue_text, field_by_path,
+                                               field_problems, format_fields, missing_required)
 from test_general_template import generate, npu_format
 
 pytest.importorskip("anthropic")
@@ -77,6 +77,8 @@ def test_the_fields_are_generated_from_the_schema():
     assert [c.path for c in vendor.columns][:3] == ["name", "url", "licence_url"]
     assert {"sha256", "dest", "direct", "licence_file"} <= {c.path for c in vendor.columns}
     assert all(f.help for f in format_fields()), "every field explains itself"
+    assert all(c.help for f in format_fields() for c in f.columns), "every column explains itself"
+    assert {f.path for f in format_fields() if f.kind == "records"} == set(RECORD_FIELDS)
     found = field_by_path("runtime_libraries.2.version")
     assert found is not None and found[2] is not None and found[2].path == "version"
     assert field_by_path("converter.nonsense") is None
@@ -270,3 +272,16 @@ def test_the_terminal_asks_each_value_with_its_explanation(tmp_path, monkeypatch
     meta = yaml.safe_load((tmp_path / "targets" / "asked_npu" / "target.yml").read_text())
     (fmt,) = meta["template_variables"]["formats"]
     assert fmt["label"] == "Asked NPU" and not fmt.get("runtime_libraries") and not fmt.get("vendor_files")
+
+
+def test_further_toolkit_versions_are_rows_like_every_record():
+    """One row per further version; a wrong one is named by its row, and a mapping is never offered as a text."""
+    also = {f.path: f for f in format_fields()}["sdk.also"]
+    assert [c.path for c in also.columns] == ["version"]
+    sets = ["hef.sdk.toolkit=HailoRT", "hef.sdk.version=3.27.0", "hef.sdk.also.0.version=2.9.1"]
+    (values,) = apply_sets([], sets)
+    assert values["sdk"]["also"] == [{"version": "2.9.1"}]
+    assert "sdk.also" not in field_problems(values)
+    (wrong,) = apply_sets([values], ["hef.sdk.also.1.version=newest"])
+    (reason,) = field_problems(wrong)["sdk.also"]
+    assert "row 2" in str(reason) and "version" in str(reason)

@@ -604,7 +604,9 @@ class TestThePlan:
         lines = [r for g in rockchip["groups"] for r in g["requirements"]]
         assert "torch==2.6.0" in lines and "torch==2.4.0" in lines and "rknn-toolkit2==2.3.2" in lines
         wheel_sha = text.split("ARG RKLLM_WHEEL_SHA256=", 1)[1].split()[0]
-        assert any(wheel_sha in line for line in lines), "the RKLLM wheel by the Dockerfile's pin"
+        older_sha = text.split("ARG RKLLM_1X_WHEEL_SHA256=", 1)[1].split()[0]
+        assert all(any(sha in line for line in lines) for sha in (wheel_sha, older_sha)), \
+            "both RKLLM wheels by the Dockerfile's pins"
         arm64 = declared_pip(REPO_ROOT / "targets" / "ARM64")
         assert arm64 is not None and arm64["groups"][0]["llama_cpp_requirements"]
 

@@ -29,7 +29,7 @@ TEXTS = {
         "chk.why.not_found": "the probe did not find it",
         "chk.did.lessons": "earlier failed builds of this target, format, quantization and target pins",
         "chk.next.lesson": "Do the step before you start, or the build may fail the same way again.",
-        "chk.format.rkllm_wheels": "RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only",
+        "chk.format.rkllm_wheels": "RKLLM-Toolkit ships Linux x86_64 wheels only",
         "chk.gguf.upward": "{wanted} has more bits than {type}: the file gets larger and gains nothing.",
         "chk.gguf.unknown": "an unknown type",
         "chk.disk": "Disk: {text}",
@@ -111,11 +111,14 @@ TEXTS = {
             "{name} must be at least {least} of the same major version to load it."),
         "chk.next.npu_runtime":
             "Update {name} on the board (its vendor package), or let the bundle bring its pinned runtime.",
+        "chk.next.npu_runtime_line": (
+            "Build with {toolkit} {other} (the line {line}), whose models the {name} of this board loads, or put a "
+            "{name} of the build's own line on the board."),
         "chk.format.no_npu": (
             "The board's hardware probe shows no {vendor} NPU, and {format} runs on that NPU only: build GGUF, which "
             "runs on the board's CPU."),
         "chk.format.soc": (
-            "RKLLM-Toolkit 1.3.1 converts for the RK3588, RK3576, RK3562 and RV1126B only, not for the {soc}: an LLM "
+            "RKLLM-Toolkit converts for the RK3588, RK3576, RK3562 and RV1126B only, not for the {soc}: an LLM "
             "runs on its CPU there, so build GGUF."),
         "chk.format.arch": (
             "{why}, and this build computer is {host}: build GGUF here (it converts natively), or build {format} on "
@@ -229,7 +232,7 @@ TEXTS = {
         "chk.did.lessons":
             "frühere fehlgeschlagene Builds mit diesem Target, Format, dieser Quantisierung und diesen Target-Pins",
         "chk.next.lesson": "Mach diesen Schritt vor dem Start, sonst scheitert der Build womöglich wieder genauso.",
-        "chk.format.rkllm_wheels": "RKLLM-Toolkit 1.3.1 gibt es nur mit Wheels für Linux x86_64",
+        "chk.format.rkllm_wheels": "RKLLM-Toolkit gibt es nur mit Wheels für Linux x86_64",
         "chk.gguf.upward": "{wanted} hat mehr Bits als {type}: Die Datei wird größer und gewinnt nichts.",
         "chk.gguf.unknown": "einem unbekannten Typ",
         "chk.disk": "Festplatte: {text}",
@@ -325,6 +328,9 @@ TEXTS = {
         "chk.npu_runtime": (
             "{name} auf {board} hat die Version {runtime}, und das Modell wird mit {toolkit} {version} umgewandelt: "
             "Um es zu laden, braucht das Board mindestens {name} {least} mit derselben Hauptversion."),
+        "chk.next.npu_runtime_line": (
+            "Baue mit {toolkit} {other} (Reihe {line}), deren Modelle {name} auf diesem Board lädt, oder bring {name} "
+            "der Reihe des Builds auf das Board."),
         "chk.next.npu_runtime": (
             "Aktualisiere {name} auf dem Board (Paket des Herstellers), oder lass das Bundle seine gepinnte Laufzeit "
             "mitbringen."),
@@ -332,7 +338,7 @@ TEXTS = {
             "Die Hardware-Probe des Boards zeigt keine {vendor}-NPU, und {format} läuft nur auf dieser NPU: Baue "
             "GGUF, das auf der CPU des Boards läuft."),
         "chk.format.soc": (
-            "RKLLM-Toolkit 1.3.1 wandelt nur für RK3588, RK3576, RK3562 und RV1126B um, nicht für {soc}: Dort läuft "
+            "RKLLM-Toolkit wandelt nur für RK3588, RK3576, RK3562 und RV1126B um, nicht für {soc}: Dort läuft "
             "ein LLM auf der CPU, baue also GGUF."),
         "chk.format.arch": (
             "{why}, und dieser Build-Computer ist {host}: Baue hier GGUF (das wandelt er nativ um) oder baue "

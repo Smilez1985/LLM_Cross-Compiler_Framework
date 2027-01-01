@@ -101,6 +101,9 @@ class BuildRequest:
     hardware_probe: Optional[str] = None
     model_task: str = "LLM"
     max_context_length: Optional[int] = None
+    # The toolkit that converts, for a format whose toolkit version the person can choose (BuildService.toolkit_of):
+    # {name, line, version}, e.g. RKLLM-Toolkit, 1.x, 1.3.1; None for every other format
+    toolkit: Optional[Dict[str, str]] = None
     # True when the dataset is the framework's shipped calibration text (used for GGUF importance matrices only)
     dataset_generated: bool = False
     # Commit of a Hugging Face model (recipes pin one); None builds the default branch
@@ -239,6 +242,7 @@ class BuildJob:
     status: BuildStatus
     error_log: str = ""
     model_label: str = ""  # how the model is named in stage texts and healing context (never a host path)
+    toolkit: str = ""      # the chosen line of the format's toolkit ("1.x"), "" for a format without a choice
 
 
 def _calling_actor() -> str:
@@ -263,12 +267,22 @@ def model_label(model: str, local_inputs: Any = None) -> str:
 
 def request_summary(request: "BuildRequest") -> Dict[str, Any]:
     """What a request builds, for the build tools: model (repo id or label), target, format, board, quantization."""
+    from orchestrator.schemas.targets import toolkit_name
     return {"model": ", ".join(model_label(m, request.local_inputs) for m in request.models) or None,
             "target": ", ".join(request.targets) or None,
             "format": ", ".join(getattr(f, "value", str(f)) for f in request.target_formats) or None,
             "board": request.target_board, "quantization": ", ".join(str(q) for q in request.quantization_options if q)
             or None, "optimization": getattr(request.optimization_level, "value", None),
-            "revision": request.model_revision}
+            "revision": request.model_revision,
+            "toolkit": toolkit_name(getattr(request, "toolkit", None))}
+
+
+def output_type_folder(quantization: str, toolkit: Any, fmt: Any) -> str:
+    """The folder of a type under <output>/<target>/<model>: the type, and the line of the toolkit where the person
+    can choose one (w8a8-rkllm2), so models of both lines stay side by side."""
+    if not toolkit:
+        return str(quantization)
+    return f"{quantization}-{getattr(fmt, 'value', fmt)}{str(toolkit['line']).split('.', 1)[0]}"
 
 
 def request_label(request: "BuildRequest") -> str:
@@ -660,6 +674,7 @@ class LLMOrchestrator:
             hardware_probe=getattr(req, "hardware_probe", None),
             model_task=req.model_task,
             max_context_length=req.max_context_length,
+            toolkit=_copied(getattr(req, "toolkit", None)),
             # The importance matrix is GGUF-only; the shipped calibration text is never an NPU calibration set.
             use_imatrix=req.use_imatrix and job.target_format == ModelFormat.GGUF,
             dataset_path=(None if req.dataset_generated and job.target_format != ModelFormat.GGUF
@@ -689,7 +704,8 @@ class LLMOrchestrator:
         return BuildJob(job_id=kept.build_id, source_model=kept.model_source, target_architecture=kept.target_arch,
                         target_format=kept.target_format, optimization=kept.optimization_level,
                         quantization=kept.quantization, output_path=kept.output_dir, status=BuildStatus.QUEUED,
-                        model_label=model_label(kept.model_source, kept.local_inputs))
+                        model_label=model_label(kept.model_source, kept.local_inputs),
+                        toolkit=str((getattr(kept, "toolkit", None) or {}).get("line") or ""))
 
     async def _submit_to_engine(self, build_config: BuildConfiguration, state: Optional[WorkflowState]) -> Optional[str]:
         """Hands a build to the engine. While every engine slot is taken (another request's build, or a
@@ -839,7 +855,7 @@ class LLMOrchestrator:
 
     def _failed_with(self, job: "BuildJob", cause: str) -> Optional[Dict[str, str]]:
         """The failed build's fingerprint with its cause (build_lessons.failed_with_of), None without pins."""
-        from orchestrator.Core.build_lessons import failed_with_of, target_pins
+        from orchestrator.Core.build_lessons import failed_with_of, target_pins, with_toolkit
         resolve = getattr(self.build_engine, "resolve_target_dir", None)
         try:
             folder = resolve(str(job.target_architecture)) if callable(resolve) else None
@@ -847,7 +863,8 @@ class LLMOrchestrator:
             folder = None
         fmt = getattr(job.target_format, "value", job.target_format)
         return failed_with_of({"target": str(job.target_architecture), "format": str(fmt),
-                               "quantization": job.quantization, "pins": target_pins(folder), "cause": cause})
+                               "quantization": with_toolkit(job.quantization, job.toolkit),
+                               "pins": target_pins(folder), "cause": cause})
 
     def _healed_by_person(self, state: "WorkflowState") -> None:
         """A request that ended done after the same build (model, target, format, quantization) failed with a cause
@@ -858,7 +875,7 @@ class LLMOrchestrator:
         if store is None or state.healed is not None or state.end_reason != "done":
             return
         from orchestrator.Core.self_healing_manager import HEALED_DAYS, healed_of
-        keys = ("model", "target", "format", "quantization")
+        keys = ("model", "target", "format", "quantization", "toolkit")
         mine = {k: (state.summary or {}).get(k) for k in keys}
         target = mine.get("target")
         if not mine.get("model") or not isinstance(target, str) or "," in target:
@@ -994,7 +1011,7 @@ class LLMOrchestrator:
                         if getattr(req, "tuning", None):
                             out_dir = out_dir / "tuning"   # a tuning run: its report, no model
                         elif q:
-                            out_dir = out_dir / q
+                            out_dir = out_dir / output_type_folder(q, getattr(req, "toolkit", None), fmt)
                         
                         job = BuildJob(
                             job_id=job_id,
@@ -1006,6 +1023,7 @@ class LLMOrchestrator:
                             output_path=str(out_dir),
                             status=BuildStatus.QUEUED,
                             model_label=model_label(model, req.local_inputs),
+                            toolkit=str((getattr(req, "toolkit", None) or {}).get("line") or ""),
                         )
                         build_jobs.append(job)
 

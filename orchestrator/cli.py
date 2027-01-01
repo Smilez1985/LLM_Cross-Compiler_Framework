@@ -1275,6 +1275,8 @@ def _ask_values(formats: List[Dict[str, Any]], notes: Dict[str, Dict[str, Any]])
             for spec in fields:
                 if spec.path == "id":
                     continue
+                if spec.group and not get_value(values, spec.group) and not spec.path.endswith(".toolkit"):
+                    continue
                 if spec.kind == "records":
                     rows = list(get_value(values, spec.path) or [])
                     count = click.prompt(f"{spec.path}: how many rows ({spec.help})", default=len(rows),
@@ -1289,8 +1291,6 @@ def _ask_values(formats: List[Dict[str, Any]], notes: Dict[str, Dict[str, Any]])
                     if not click.confirm(f"Does the format declare its {spec.group} needs for the check before a "
                                          "build?", default=False):
                         continue
-                if spec.group and not get_value(values, spec.group) and not spec.path.endswith(".toolkit"):
-                    continue
                 ask_one(values, spec, spec.path, spec.path)
             problems = {p: ["required"] for p in missing_required(values, fields)} or field_problems(values)
             if not problems:
@@ -1958,6 +1958,10 @@ class _FormatOption(click.Option):
               help="A per-tensor type for llama-quantize (repeatable, or comma-separated): a regular expression on "
                    "the tensor's name and a ggml type, e.g. ffn_down=q6_k; output=TYPE and token_embd=TYPE set the "
                    "output and embedding tensors. Measure such a recipe first: build tune start --candidate")
+@click.option('--toolkit', default=None, metavar='LINE',
+              help="The version line of the format's toolkit where the target offers more than one, e.g. 1.x for "
+                   "rkllm on a board whose runtime is 1.x (a model runs only with a runtime of its own line). "
+                   "Default: the newest line; with --recipe the recipe's")
 @click.option('--accept-resource-risk', 'accept_resource_risk', is_flag=True, default=False,
               help="Your yes to a build this computer's disk or memory does not hold by the check before the build "
                    "(it may fail late, or swap); at a terminal without it you are asked, with No as the default")
@@ -1968,7 +1972,7 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
                 imatrix: Optional[bool], dataset: Optional[str], no_dataset: bool = False,
                 module_flags: Optional[str] = None, remember_flags: bool = False, ignore_preflight: bool = False,
                 recipe_id: Optional[str] = None, preload: Optional[str] = None, imatrix_file: Optional[str] = None,
-                tensor_types: Tuple[str, ...] = (), accept_resource_risk: bool = False,
+                tensor_types: Tuple[str, ...] = (), accept_resource_risk: bool = False, toolkit: Optional[str] = None,
                 revision: Optional[str] = None):
     """Start a new build job. Ctrl+C cancels it (its container is stopped) and exits with code 130.
 
@@ -2063,7 +2067,7 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
             nonlocal recipe_dataset, choices
             if recipe is not None:   # the recipe's request with your choices (BuildService.recipe_request)
                 recipe_dataset, choices = _recipe_choices(recipe, model_value, format, board, quantization, imatrix,
-                                                          dataset, no_dataset, optimization)
+                                                          dataset, no_dataset, optimization, toolkit)
                 request, _r, _p = service.recipe_request(recipe.id, recipe_dataset, gpu, choices=choices)
                 return service.validate(request.model_copy(update={"probe": probe}) if probe else request,
                                         local_paths=True)
@@ -2073,7 +2077,7 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
                 use_imatrix=imatrix, use_gpu=gpu,
                 dataset_path=str(Path(dataset).resolve()) if dataset else ("" if no_dataset else None),
                 probe=probe, imatrix_file=imatrix_file or None,
-                tensor_types=list(tensor_types) or None), local_paths=True)
+                tensor_types=list(tensor_types) or None, toolkit=toolkit or None), local_paths=True)
 
         # a label of the models already here (models:...) names its file
         model = _listed_model(ctx, model) if model else None
@@ -2103,7 +2107,8 @@ def start_build(ctx: FrameworkContext, model: Optional[str], target: Optional[st
         # override for this build (asked at a terminal, No by default; --ignore-preflight)
         try:
             preflight = service.preflight_for(request.target, request.format, request.board, request.probe,
-                                              request.use_gpu, quantization=request.quantization)
+                                              request.use_gpu, quantization=request.quantization,
+                                              toolkit=request.toolkit)
         except BuildServiceError as e:
             for problem in getattr(e, "problems", None) or [str(e)]:
                 console.print(f"[red]{escape(problem)}[/red]")
@@ -2213,7 +2218,7 @@ def _print_variant_note(service, target: str, asked: Optional[str]) -> None:
 
 def _recipe_choices(recipe, model: Optional[str], fmt: Optional[str], board: Optional[str],
                     quantization: Optional[str], imatrix: Optional[bool], dataset: Optional[str], no_dataset: bool,
-                    optimization: Optional["OptimizationName"] = None):
+                    optimization: Optional["OptimizationName"] = None, toolkit: Optional[str] = None):
     """(the recipe's own calibration file or None, schemas.recipes.RecipeChoices) of `build start --recipe`: the
     options given are the variables (--optimization the level). A --dataset file with the sha256 the recipe pins is the recipe's; any other
     file is your own, and --no-dataset builds without one."""
@@ -2234,7 +2239,7 @@ def _recipe_choices(recipe, model: Optional[str], fmt: Optional[str], board: Opt
     changed_format = fmt if fmt and fmt.casefold() != recipe.format.casefold() else None
     return pinned, RecipeChoices(model=model or None, format=changed_format, board=board or None,
                                  quantization=quantization or None, use_imatrix=imatrix, own_dataset_path=own,
-                                 optimization=optimization or None)
+                                 optimization=optimization or None, toolkit=toolkit or None)
 
 
 def _print_recipe(service, recipe, request, choices) -> None:
@@ -3157,11 +3162,15 @@ def build_save(ctx: FrameworkContext, artifact: str, destination: Optional[str])
               help="The quantization for the memory estimate (default: the board's default type)")
 @click.option('--tensor-type', 'tensor_types', multiple=True, metavar='PATTERN=TYPE',
               help="Per-tensor types the memory estimate counts (as build start --tensor-type)")
+@click.option('--toolkit', default=None, metavar='LINE',
+              help="The version line of the format's toolkit where the target offers more than one, e.g. 1.x for "
+                   "rkllm on a board whose runtime is 1.x (a model runs only with a runtime of its own line). "
+                   "Default: the newest line")
 @click.option('--json', 'as_json', is_flag=True, help='Machine-readable output')
 @pass_context
 def build_preflight(ctx: FrameworkContext, target: str, format: str, board: Optional[str], probe: Optional[str],
                     gpu: bool, as_json: bool, model: Optional[str] = None, quantization: Optional[str] = None,
-                    tensor_types: Tuple[str, ...] = ()):
+                    tensor_types: Tuple[str, ...] = (), toolkit: Optional[str] = None):
     """The pre-flight check of a build, without starting anything: compares the hardware probes with what the build
     needs (for a GPU build this computer's NVIDIA driver with the CUDA version of the target's GPU image; for an NPU
     format the board's NPU driver and runtime with the target's toolkit) and says what stops the build, what is only a
@@ -3174,10 +3183,12 @@ def build_preflight(ctx: FrameworkContext, target: str, format: str, board: Opti
     ctx.require_framework()
     service = _build_service(ctx)
     try:
-        result = service.preflight_for(target, format, board, probe, gpu, quantization=quantization)
+        result = service.preflight_for(target, format, board, probe, gpu, quantization=quantization,
+                                       toolkit=toolkit)
         request = service.validate(service.request_in(model=model, target=target, format=format, board=board,
                                                       quantization=quantization, use_gpu=gpu, probe=probe,
-                                                      tensor_types=list(tensor_types) or None),
+                                                      tensor_types=list(tensor_types) or None,
+                                                      toolkit=toolkit or None),
                                    local_paths=True) if model else None
     except BuildServiceError as e:
         for problem in getattr(e, "problems", None) or [str(e)]:

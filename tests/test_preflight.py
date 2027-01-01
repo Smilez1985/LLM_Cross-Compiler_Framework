@@ -152,14 +152,25 @@ class TestTheBoardForAnNpuFormat:
             (stop,) = result.stops()
             assert stop.where == "the board" and "at least 0.9.2" in stop.message and "build GGUF" in stop.next
 
-    def test_rkllm_compares_the_runtime_and_declares_no_driver_minimum(self):
+    def test_rkllm_compares_the_runtime_and_warns_about_an_older_driver(self):
         sdk = rockchip_sdk("rkllm")
-        assert (sdk.toolkit, sdk.version, sdk.driver_key) == ("RKLLM-Toolkit", "1.3.1", None)
+        assert (sdk.toolkit, sdk.version, sdk.driver_min, sdk.driver_recommended) == ("RKLLM-Toolkit", "2.0.0", None,
+                                                                                     "0.9.8")
         old = preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk, board_profile=board(driver="0.8.0",
                                                                                               rkllm="1.2.1"))
-        assert codes(old) == ["npu_runtime"] and not old.stopped
+        assert codes(old) == ["npu_driver_old", "npu_runtime"] and not old.stopped
         assert preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk,
-                               board_profile=board(rkllm="1.3.1")).findings == []
+                               board_profile=board(driver="0.9.8", rkllm="2.0.0")).findings == []
+
+    def test_a_board_of_the_other_rkllm_line_gets_that_line_as_the_next_step(self):
+        """A 2.x model does not run with a 1.x runtime: the warning names the line that does; built with it, nothing
+        is left to say."""
+        sdk = rockchip_sdk("rkllm")
+        profile = board(driver="0.9.8", rkllm="1.3.1")
+        newer = preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk, board_profile=profile)
+        assert codes(newer) == ["npu_runtime"] and not newer.stopped and "1.x" in newer.findings[0].next
+        assert preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk.chosen("1.x"),
+                               board_profile=profile).findings == []
 
     def test_a_driver_version_that_needs_root_is_not_checked_with_how_to_get_it(self):
         result = preflight.check(fmt="rknn", board_name="rk3588", sdk=rockchip_sdk("rknn"), board_profile=RK3588)

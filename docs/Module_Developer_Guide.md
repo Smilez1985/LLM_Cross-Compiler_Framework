@@ -720,6 +720,7 @@ Per format:
 | `dataset` | Calibration data: `none`, `optional` or `required`. |
 | `dataset_kind` | `text` (a text file) or `sample_list` (a list of sample inputs, as RKNN uses). |
 | `dataset_required_for` | Types that need a dataset even if `dataset` is `optional`. |
+| `sdk` | What the result needs on the board, for the pre-flight check: `toolkit` and `version`, the probe's keys `runtime_key` and `driver_key`, `driver_min` (below it the build stops) and `driver_recommended` (a warning). `also` lists further versions of the toolkit the image has, one per major version, each with `board_quantizations` where its types differ; the person then picks the line (`--toolkit`), and the scripts get its version as `TOOLKIT_VERSION`. |
 | `aliases` | Other spellings your scripts accept, for example `{INT8: Q8_0}`; matched case-insensitively. Every alias must point to a listed type. |
 | `notes` | Short hint for users and for Ditto. |
 
@@ -744,7 +745,8 @@ With the Rockchip block:
 | Request | Result |
 |---|---|
 | `-f gguf -b RK3566` | board `rk3566`, quantization `Q4_0` (board default) |
-| `-f rkllm -q int4` | board `rk3588` (default board), quantization `w4a16` (alias), then refused: "Quantization 'w4a16' is not supported for rkllm on rk3588 (allowed: w8a8, w8a8_g128, w8a8_g256, w8a8_g512)." |
+| `-f rkllm -q int4` | board `rk3588` (default board), quantization `w4a16` (alias), RKLLM-Toolkit 2.0.0 |
+| `-f rkllm -q int4 --toolkit 1.x` | refused: "Quantization 'w4a16' is not supported for rkllm on rk3588 with the toolkit 1.x (allowed: w8a8, w8a8_g128, w8a8_g256, w8a8_g512); the toolkit 2.x has it." |
 | `-f gguf -b rk3566 -q IQ2_XS` without IMatrix | refused: "IQ2_XS needs an importance matrix: enable IMatrix." |
 
 **Formats follow the board's probe.** After the capabilities, one verdict (`format_refusal` in
@@ -754,9 +756,9 @@ sentence, and the Builder tab offers only the formats left (`probe_formats`):
 
 - An NPU format (RKLLM, RKNN) only when the probe shows the Rockchip NPU (`SUPPORTS_RKNN=ON`); without it GGUF, which
   runs on the board's CPU.
-- RKLLM only for the RK3588, RK3576, RK3562 and RV1126B (RKLLM-Toolkit 1.3.1); an RK3566 or RK3568 is refused with the
+- RKLLM only for the RK3588, RK3576, RK3562 and RV1126B (RKLLM-Toolkit 1.3.1 and 2.0.0); an RK3566 or RK3568 is refused with the
   reason.
-- RKLLM only on an x86_64 build computer (RKLLM-Toolkit 1.3.1 ships Linux x86_64 wheels only); on an ARM build
+- RKLLM only on an x86_64 build computer (RKLLM-Toolkit ships Linux x86_64 wheels only); on an ARM build
   computer it is refused with the reason and GGUF offered. GGUF and RKNN (rknn-toolkit2 2.3.2 has aarch64 wheels)
   convert natively there.
 
@@ -851,7 +853,8 @@ What the image must provide (see `targets/Rockchip/dockerfile`):
   tag, see [section 9.1](#91-what-the-validators-check)), git tags or commits, exact pip versions, and SHA256 checks
   for downloaded files (like `RKLLM_WHEEL_SHA256` for the RKLLM wheel).
 - **One venv per toolchain** if their dependencies conflict (Rockchip: `/opt/venv`, `/opt/venv-rkllm`,
-  `/opt/venv-rknn`).
+  `/opt/venv-rknn`). A second version of a toolkit with the same dependencies needs no venv: its package alone goes into
+  a folder that comes first on the Python path (Rockchip: `/opt/rkllm-toolkits/1.3.1`).
 - **Build tools in a builder stage.** Rockchip's image is a multi-stage build: the `builder` stage fetches and
   builds llama.cpp's tools and installs the venvs with every pin; the final stage copies the venvs and the source tree
   with `build/bin` to the same paths and installs only what the build stages run (cmake, make, the compilers, git,
@@ -1103,6 +1106,7 @@ Environment variables set by the engine:
 | `TARGET_ARCH` | the target id |
 | `MODEL_TASK`, `OPTIMIZATION_LEVEL`, `BUILD_ID` | task (default `LLM`), optimization level (`fast`, `balanced`, `size`, `speed`, `aggressive`; the Rockchip scripts ignore it), build id |
 | `MAX_CONTEXT_LENGTH` | only if set for the build |
+| `TOOLKIT_VERSION` | the chosen version of the format's toolkit, only for a format with more than one (`sdk.also`) |
 | `MODEL_REVISION` | the Hugging Face commit of the staged model (not for a local model); part of the resume digest |
 | `USE_IMATRIX`, `IMATRIX_PATH` | build stage: `1` and the path of `imatrix.dat` if an importance matrix was computed |
 | `DATASET_PATH` | calibration dataset, if the build uses one |

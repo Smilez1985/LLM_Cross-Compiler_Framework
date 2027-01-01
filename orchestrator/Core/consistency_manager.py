@@ -285,11 +285,15 @@ def _board_findings(result: Preflight, fmt: str, sdk: Any, board: Any, board_nam
                                   version=version))
         have, need = version_tuple(runtime) or (0,), version_tuple(version) or (0,)
         if have[0] != need[0] or _major_minor(runtime) < _major_minor(version):
+            # the board's runtime may belong to another line of the toolkit the build can choose
+            other = next((v for v in getattr(sdk, "versions", list)()
+                          if v != version and (version_tuple(v) or (0,))[0] == have[0]), None)
             result.findings.append(Finding(
                 "npu_runtime", False, THE_BOARD,
                 say("chk.npu_runtime", name=name, board=board_name, runtime=runtime, toolkit=toolkit, version=version,
                     least='.'.join(str(p) for p in _major_minor(version))),
-                say("chk.next.npu_runtime", name=name)))
+                say("chk.next.npu_runtime_line", name=name, toolkit=toolkit, other=other,
+                    line=f"{have[0]}.x") if other else say("chk.next.npu_runtime", name=name)))
 
 
 def check(*, fmt: str, board_name: Optional[str] = None, use_gpu: bool = False, sdk: Any = None,

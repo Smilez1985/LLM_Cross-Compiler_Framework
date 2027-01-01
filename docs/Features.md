@@ -135,9 +135,9 @@ A build runs these steps; each one is logged:
    the build stops with an error.
 2. **Prepare:** check the calibration dataset (kept only where the build uses it: GGUF with an importance matrix,
    RKLLM, RKNN `i8`).
-3. **Build image:** the target's Docker image with all toolkits (llama.cpp v0.6.0, RKLLM-Toolkit 1.3.1,
-   RKNN-Toolkit2 2.3.2, each in its own Python environment). BuildKit is used when available, and the real cause
-   of a failure is reported. Later builds reuse Docker's build cache. llama.cpp's conversion tools
+3. **Build image:** the target's Docker image with all toolkits (llama.cpp v0.6.0, RKLLM-Toolkit 2.0.0 and 1.3.1,
+   RKNN-Toolkit2 2.3.2, in Python environments of their own). BuildKit is used when available, and the real cause of a
+   failure is reported. Later builds reuse Docker's build cache. llama.cpp's conversion tools
    ([below](#conversion-tools-tuned-to-the-build-host)) are built in this step from the pinned commit with the build
    recipe's options for this machine.
 4. **Stage the model on the host:** a Hugging Face model is downloaded on your computer (with the token
@@ -4342,22 +4342,19 @@ and leave this computer only as a local file you publish yourself.
 - **`start_recipe_build`** (local write): builds with an installed recipe as a target template: its target, and for
   every value the client leaves out the recipe's (its Hugging Face model at the recipe's commit, format, board,
   quantization, importance matrix, optimization level, else the board profile's level; the context length is always
-  the recipe's). `model`, `revision`, `format`, `board`, `quantization`, `use_imatrix`, `own_dataset_path` and
-  `optimization` change a value; the question names the level and whether it is the recipe's, lists what changed
-  ("nothing" for the recipe as pinned, whose result is compared with its reference) and the recipe's reference
-  results. It takes the
-  same two-phase path as `start_build` (the question shows the recipe, whether the installed target is the one the
-  recipe was made with, its importance matrix and context length, the commit, download size, disk, hardware
-  estimate, licence, gating and image build; the
-  same disk reservation and quotas). `probe` names the board's hardware probe as for `start_build` (checked before
-  the question; omitted: the newest stored probe of a board of the recipe's SoC). `dataset_path` only for the
-  recipe's own calibration file, and then it
-  must be exactly that file (sha256; a file of the client's own is `own_dataset_path`): the build copies the file into its own folder while it hashes it and uses only
-  that copy, so a file swapped after the question is never used. A recipe changed in any field after the question is
-  not built. "Yes, and do not ask again"
-  has the scope of `start_build`; a recipe installed under a standing approval is covered only after you confirmed
-  one build of it. The resource `lcf://packs/index` shows the cached index and the installed packs (as `list_packs`,
-  never refreshed).
+  the recipe's). `model`, `revision`, `format`, `board`, `quantization`, `use_imatrix`, `own_dataset_path`,
+  `optimization` and `toolkit` change a value; the question names the level and whether it is the recipe's, lists what
+  changed ("nothing" for the recipe as pinned, whose result is compared with its reference) and the recipe's reference
+  results. It takes the same two-phase path as `start_build` (the question shows the recipe, whether the installed
+  target is the one the recipe was made with, its importance matrix and context length, the commit, download size,
+  disk, hardware estimate, licence, gating and image build; the same disk reservation and quotas). `probe` names the
+  board's hardware probe as for `start_build` (checked before the question; omitted: the newest stored probe of a
+  board of the recipe's SoC). `dataset_path` only for the recipe's own calibration file, and then it must be exactly
+  that file (sha256; a file of the client's own is `own_dataset_path`): the build copies the file into its own folder
+  while it hashes it and uses only that copy, so a file swapped after the question is never used. A recipe changed in
+  any field after the question is not built. "Yes, and do not ask again" has the scope of `start_build`; a recipe
+  installed under a standing approval is covered only after you confirmed one build of it. The resource
+  `lcf://packs/index` shows the cached index and the installed packs (as `list_packs`, never refreshed).
 - **`export_pack`** (local write, always asked, never "do not ask again"): a target (by target id), recipe (by the
   `artifact_id` of a finished build) or knowledge pack, privacy-scrubbed and signed with your community key, into
   `community/contributions/`. The question's first line says "Creates a pack signed with your key <key id> as author

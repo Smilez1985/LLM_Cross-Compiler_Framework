@@ -1026,7 +1026,7 @@ def test_rkllm_is_counted_and_a_failing_toolkit_leaves_no_half_model(image):
     assert result.returncode == 0, result.stdout + result.stderr
     stats = conversion(image)
     assert (stats["output_format"], stats["output_type"], stats["functional_test"]) == ("rkllm", "w4a16", "skipped")
-    assert stats["output_bytes"] == (image.output / "model-rk3588-w4a16.rkllm").stat().st_size
+    assert stats["output_bytes"] == (image.output / "model-rk3588-rkllm2-w4a16.rkllm").stat().st_size
     assert "Functional test skipped: a model for the NPU runs on the board only, where it is measured." in result.stdout
 
     shutil.rmtree(image.output)
@@ -1034,7 +1034,8 @@ def test_rkllm_is_counted_and_a_failing_toolkit_leaves_no_half_model(image):
     _script(image.rkllm_python, FAILING_TOOLKIT_STUB)
     failed = image.run("--fresh", TARGET_FORMAT="rkllm")
     assert failed.returncode == 6
-    assert not any(image.output.iterdir()) and "Removed the unfinished model-rk3588-w4a16.rkllm." in failed.stdout
+    assert not any(image.output.iterdir()) and "Removed the unfinished model-rk3588-rkllm2-w4a16.rkllm." \
+        in failed.stdout
 
 
 @needs_bash

@@ -149,8 +149,8 @@ def test_read_lists_the_open_forms_and_the_build_form(fm, builder):
     assert "builder" in out.windows or out.windows == []
     form = call(fm, "read_form", form="builder").form
     ids = [f.id for f in form.fields]
-    assert ids == ["model", "target", "format", "board", "quantization", "optimization", "use_gpu", "imatrix",
-                   "dataset"]
+    assert ids == ["model", "target", "format", "board", "quantization", "toolkit", "optimization", "use_gpu",
+                   "imatrix", "dataset"]
     assert "start" not in ids and "build" not in ids, "starting a build is no field: only the person clicks Start"
     target = next(f for f in form.fields if f.id == "target")
     assert "Rockchip" in target.choices and target.choices_closed

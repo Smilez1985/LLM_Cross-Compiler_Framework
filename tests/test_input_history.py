@@ -311,7 +311,7 @@ class TestBuilderTab:
         select(tab.target_combo, "Rockchip")
         select(tab.format_combo, "rkllm")
         select(tab.board_combo, "rk3588")
-        tab.quant_combo.setEditText("int4")
+        tab.quant_combo.setEditText("w4a16_g32")   # grouped 4-bit weights exist only on the RK3576
         tab.model_input.setEditText("org/never")
         tab._submit_build()
         assert boxes and boxes[0][0] == "warning" and not framework.orchestrator.submitted

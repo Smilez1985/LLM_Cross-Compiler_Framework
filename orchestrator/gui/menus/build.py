@@ -99,6 +99,7 @@ CLI_PATHS: Dict[str, str] = {
     "build start --probe": "btn_deploy_scan",                 # the probe the tab imported or scanned last
     "build start --quantization": "combo_builder_quantization",
     "build start --output": "act_file_output_folder",         # and the save dialog after every finished build
+    "build start --toolkit": "combo_builder_toolkit",        # shown for a format with more than one version
     "build start --optimization": "combo_builder_optimization",
     "build start --priority": "combo_builder_priority",
     "build start --follow": "panel_builder_progress",
@@ -125,6 +126,7 @@ CLI_PATHS: Dict[str, str] = {
     # the memory estimate of the model at the type: the Builder's line under the quantization (lbl_builder_memory_estimate)
     "build preflight --model": "combo_builder_model",
     "build preflight --quantization": "combo_builder_quantization",
+    "build preflight --toolkit": "combo_builder_toolkit",
     "build preflight --tensor-type": "txt_builder_tensor_types",
     # the large models (DESIGN, the row "Large models"): the Builder's fields and its question before the start
     "build start --imatrix-file": "txt_builder_imatrix_file",

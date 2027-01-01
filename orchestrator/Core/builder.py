@@ -223,6 +223,8 @@ class BuildConfiguration:
     optimization_level: OptimizationLevel = OptimizationLevel.BALANCED
     quantization: Optional[str] = None
     max_context_length: Optional[int] = None
+    # The chosen toolkit {name, line, version} of a format with more than one version (BuildRequest.toolkit)
+    toolkit: Optional[Dict[str, str]] = None
     custom_flags: List[str] = field(default_factory=list)
     output_name: Optional[str] = None
     include_metadata: bool = True
@@ -2198,6 +2200,8 @@ class BuildEngine:
         }
         if config.max_context_length:
             env["MAX_CONTEXT_LENGTH"] = str(config.max_context_length)
+        if config.toolkit:   # the chosen version of the format's toolkit; the stage runner's digest covers it
+            env["TOOLKIT_VERSION"] = config.toolkit["version"]
         if config.model_revision:
             # The Hugging Face commit of the staged files: part of the resume digest of the stage runner (build.sh).
             env["MODEL_REVISION"] = config.model_revision
@@ -3154,6 +3158,8 @@ class BuildEngine:
             "toolchain_image": config.toolchain_image,
             "llama_cpp_tools": config.llama_cpp_tools,
             "max_context_length": config.max_context_length,
+            # the toolkit that converted {name, line, version}, for a format whose version the person can choose
+            **({"toolkit": dict(config.toolkit)} if config.toolkit else {}),
             "dataset": dataset,
             "lcf_version": __version__,
             # Every option this build was made with: an identical build is found by them (eighth round, N11)
@@ -3247,6 +3253,7 @@ class BuildEngine:
             max_context_length=config.max_context_length, use_gpu=config.use_gpu, model_task=config.model_task,
             hardware_sha256=config.hardware_sha256,
             tensor_types=build_large.options(config).get("tensor_types") or None,
+            toolkit=(config.toolkit or {}).get("line"),
             imatrix_sha256=(build_large.options(config).get("imatrix_source") or {}).get("sha256"))
 
     def _dataset_ref(self, config: BuildConfiguration, progress: Optional[BuildProgress]) -> Optional[Dict[str, str]]:

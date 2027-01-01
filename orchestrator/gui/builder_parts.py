@@ -85,7 +85,7 @@ def bind_builder_form(tab: Any) -> FormBinding:
         cap = caps.formats.get(tab.format_combo.currentData()) if caps else None
         if cap is None or not str(new).strip():
             return ""
-        offered = cap.quantizations_for(tab._selected_board())
+        offered = cap.quantizations_for(tab._selected_board(), tab._selected_toolkit())
         return "" if str(new) in offered else f"not offered for this board and format: {', '.join(offered[:30])}"
 
     def set_quant(value: Any) -> None:
@@ -93,6 +93,9 @@ def bind_builder_form(tab: Any) -> FormBinding:
 
     binding.combo("quantization", "gui.field.quantization", tab.quant_combo, by_data=False, set=set_quant,
                   check=quant_check, hint="a quantization type the format offers (empty: the board's default)")
+    binding.combo("toolkit", "gui.field.toolkit", tab.toolkit_combo,
+                  read_only=lambda: "" if tab.toolkit_combo.count() else "this format has one toolkit version",
+                  hint="the version line of the format's toolkit; the board's runtime must be of the same line")
     binding.combo("optimization", "gui.field.optimization", tab.opt_combo, by_data=False)
     binding.check("use_gpu", "gui.field.use_gpu", tab.chk_gpu)
     binding.check("imatrix", "gui.field.imatrix", tab.chk_imatrix)

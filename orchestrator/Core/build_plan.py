@@ -108,6 +108,7 @@ class BuildPlan:
     # the large models (DESIGN, the row "Large models"): a GGUF input's plan, the per-tensor types, the importance
     # matrix's source and a reused F16 intermediate, in words for the question
     large: List[str] = field(default_factory=list)
+    toolkit: str = ""            # "RKLLM-Toolkit 2.0.0" for a format whose toolkit version a build can choose
 
     def preflight_stops(self) -> List[str]:
         """The codes of the pre-flight check's stops (what the person's yes to the question overrides)."""
@@ -121,6 +122,12 @@ class BuildPlan:
         if self.commit and self.request.revision:
             return say("ask.plan.commit_asked", commit=self.commit[:12])
         return say("ask.plan.commit_now", commit=self.commit[:12]) if self.commit else say("ask.plan.commit_unknown")
+
+    def format_text(self) -> str:
+        """The format and type, with the toolkit's version where the person can choose one."""
+        r = self.request
+        return " ".join(str(part) for part in (r.format, r.quantization) if part) + \
+            (f" ({self.toolkit})" if self.toolkit else "")
 
     def consequence(self) -> str:
         r = self.request
@@ -138,7 +145,7 @@ class BuildPlan:
         """What is downloaded or used, and the build: the first sentence of the consequence."""
         r = self.request
         build = say("ask.plan.build", what=f"{self.target_name or r.target}" + (f" {r.board}" if r.board else ""),
-                    format=r.format + (f" {r.quantization}" if r.quantization else ""), level=self.optimization)
+                    format=self.format_text(), level=self.optimization)
         if self.source == "hf":
             return say("ask.plan.downloads", size=size, commit=self.commit_text(), build=build)
         return say("ask.plan.uses", model=self.model, build=build)
@@ -147,7 +154,7 @@ class BuildPlan:
         r = self.request
         facts = [Fact("Build", say("ask.plan.what", model=self.model,
                                    target=f"{self.target_name or r.target}" + (f" ({r.board})" if r.board else ""),
-                                   format=r.format + (f" {r.quantization}" if r.quantization else ""),
+                                   format=self.format_text(),
                                    level=self.optimization))]
         if self.source == "hf" and self.facts is not None:
             f = self.facts
@@ -226,6 +233,7 @@ class BuildPlan:
         return {"model": self.model, "revision": self.commit, "download": self.download, "cached": self.cached,
                 "local_bytes": self.local_bytes, "format": self.request.format,
                 "quantization": self.request.quantization, "optimization": self.optimization,
+                "toolkit": getattr(self.request, "toolkit", None),
                 "target": self.request.target, "board": self.request.board, "grant": self.grant,
                 "confirm_record": self.confirm_record, "size_class": catalog.size_class(self.size()),
                 "grant_scope": self.grant_scope, "weights": self.weights,
@@ -245,7 +253,7 @@ class BuildPlan:
     # the disk-derived flag, what a confirmed build records (target, recipe, module, base image digests) and the
     # weights class; never the exact byte counts, the free space or the standing approval's disk check.
     DIGEST_KEYS = ("model", "revision", "format", "quantization", "optimization", "target", "board", "size_class",
-                   "grant_scope", "confirm_record", "weights")
+                   "grant_scope", "confirm_record", "weights", "toolkit")
 
     def size(self) -> int:
         """The model's size: the download of the commit, or the local file or folder."""
@@ -875,12 +883,17 @@ def plan_build(service, request, *, look_up_hub: bool = True, ledger=None, stand
         except disk_plan.InsufficientSpace as e:
             plan.problems.append(Problem("insufficient_resources", said_of(e), e.next, "disk_full"))
 
+    toolkit_of = getattr(service, "toolkit_of", None)
+    if callable(toolkit_of):
+        from orchestrator.schemas.targets import toolkit_name
+        plan.toolkit = toolkit_name(toolkit_of(req.target, req.format, getattr(req, "toolkit", None),
+                                               local_paths=False)) or ""
     # the pre-flight check before the build (Core/consistency_manager.py), the same as start_build's
     check = getattr(service, "preflight_for", None)
     if callable(check):
         try:
             plan.preflight = check(req.target, req.format, req.board, req.probe, req.use_gpu, local_paths=False,
-                                   quantization=req.quantization)
+                                   quantization=req.quantization, toolkit=getattr(req, "toolkit", None))
         except Exception as e:  # noqa: BLE001 - start_build runs it again and refuses what it refuses
             plan.problems.append(Problem(getattr(e, "code", "failed") or "failed", str(e), getattr(e, "next", "")))
 

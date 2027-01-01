@@ -62,6 +62,19 @@ def tab_of(form, index=0):
 
 # --- the wizard's form ---------------------------------------------------------------------------------------------
 
+def test_a_record_keeps_what_the_form_has_no_column_for(wizard):  # noqa: F811
+    """The types a board has with an older toolkit version are no column: they stay with their version's row."""
+    form = wizard.formats_form
+    form.add_format("")
+    row = tab_of(form).rows["sdk.also"]
+    older = {"version": "1.3.1", "board_quantizations": {"rk3588": ["w8a8"]}}
+    row.set_value([older])
+    row.add_row({"version": "3.0.0"})
+    assert row.value() == [older, {"version": "3.0.0"}]
+    row.table.item(0, 0).setText("1.4.0")   # another version: what belonged to the old one goes
+    assert row.value() == [{"version": "1.4.0"}, {"version": "3.0.0"}]
+
+
 def test_the_wizard_shows_a_form_per_value_generated_from_the_schema(wizard):  # noqa: F811
     form = wizard.formats_form
     assert form.tabs.count() == 0 and "builds GGUF" in form.summary.text()

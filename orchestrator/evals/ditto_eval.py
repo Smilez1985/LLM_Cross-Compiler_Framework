@@ -374,7 +374,7 @@ class EvalBuildService(BuildService):
         req = self.validate(request, local_paths=local_paths)
         # the real pre-flight check, as start_build runs it (a stop the person did not accept starts nothing)
         self._preflight_gate(req.target, req.format, req.board, req.probe, req.use_gpu, local_paths=local_paths,
-                             ignore=ignore_preflight, accepted=preflight_accepted)
+                             ignore=ignore_preflight, accepted=preflight_accepted, toolkit=req.toolkit)
         request_id = f"eval-{len(self.started) + 1}"
         self.started.append(req.model_dump())
         self._requests[request_id] = BuildStatusOut(

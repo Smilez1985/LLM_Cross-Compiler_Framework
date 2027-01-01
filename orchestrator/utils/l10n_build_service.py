@@ -99,6 +99,13 @@ TEXTS = {
         "svc.check.quantization": "Quantization '{type}' is not supported for {format} (allowed: {known}).",
         "svc.check.quantization_on":
             "Quantization '{type}' is not supported for {format} on {board} (allowed: {known}).",
+        "svc.check.quantization_toolkit": (
+            "Quantization '{type}' is not supported for {format} on {board} with the toolkit {toolkit} (allowed: "
+            "{known}); the toolkit {others} has it."),
+        "svc.check.toolkit": "The toolkit '{toolkit}' is not available for {format} (available: {known}).",
+        "svc.check.no_toolkit": "There is no toolkit version to choose for {format}.",
+        "svc.recipe_format.toolkit": (
+            "A recipe with a toolkit version is format {needed} (schema_version: {needed}), not format {format}"),
         "svc.check.needs_dataset": "{format} {type} needs a calibration dataset ({kind}).",
         "svc.recipe_format.since": "llmcf {version} or later",
         "svc.recipe_format.any": "any framework version that builds recipes",
@@ -231,6 +238,14 @@ TEXTS = {
         "svc.check.quantization": "Die Quantisierung „{type}“ wird für {format} nicht unterstützt (erlaubt: {known}).",
         "svc.check.quantization_on":
             "Die Quantisierung „{type}“ wird für {format} auf {board} nicht unterstützt (erlaubt: {known}).",
+        "svc.check.quantization_toolkit": (
+            "Die Quantisierung „{type}“ wird für {format} auf {board} mit dem Toolkit {toolkit} nicht unterstützt "
+            "(erlaubt: {known}); das Toolkit {others} hat sie."),
+        "svc.check.toolkit": "Das Toolkit „{toolkit}“ gibt es für {format} nicht (verfügbar: {known}).",
+        "svc.check.no_toolkit": "Für {format} gibt es keine Toolkit-Version zu wählen.",
+        "svc.recipe_format.toolkit": (
+            "Ein Rezept mit einer Toolkit-Version hat das Format {needed} (schema_version: {needed}), nicht das "
+            "Format {format}"),
         "svc.check.needs_dataset": "{format} {type} braucht einen Kalibrierungsdatensatz ({kind}).",
         "svc.recipe_format.since": "llmcf {version} oder neuer",
         "svc.recipe_format.any": "eine Version des Frameworks, die Rezepte baut",

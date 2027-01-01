@@ -68,7 +68,11 @@ class BuildRequestIn(BaseModel):
                                                           "ffn_down=q6_k; output=TYPE and token_embd=TYPE set the "
                                                           "output and embedding tensors. Measure such a recipe with "
                                                           "start_tuning before building it")
-
+    toolkit: Optional[str] = Field(default=None, pattern=r"^\d{1,3}(\.[x\d]{1,4}){0,3}$",
+                                   description="The version line of the format's toolkit, for a format that offers "
+                                               "more than one (get_target_capabilities: the format's sdk, version and "
+                                               "also), e.g. 1.x for rkllm. A model runs only with a board runtime of "
+                                               "the same line. Omitted: the newest line")
 
     @model_validator(mode="before")
     @classmethod
@@ -135,6 +139,7 @@ class RequestSummary(BaseModel):
     quantization: Optional[Annotated[str, Untrusted(32)]] = None
     optimization: Optional[str] = None
     revision: Optional[str] = None
+    toolkit: Optional[Annotated[str, Untrusted(80)]] = None   # "RKLLM-Toolkit 1.3.1" where a build can choose one
 
 
 class ClientProposalOut(BaseModel):

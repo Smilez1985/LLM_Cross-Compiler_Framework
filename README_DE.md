@@ -73,7 +73,7 @@ Quelle auf `rk3588` verweisen: `rk3582`, `rk3588s` und `rk3588j` (der RK3588 fü
 | Format (`--format`) | Läuft auf | Eingabe | Boards | Quantisierungen | Standard |
 |---|---|---|---|---|---|
 | `gguf` | CPU (llama.cpp v0.6.0) | Hugging-Face-Modell | alle vier | 35 llama.cpp-Typen, z. B. `Q4_K_M`, `Q4_0`, `IQ4_NL`, `IQ4_XS`, `Q5_K_M`, `Q6_K`, `Q8_0`, `F16` | `Q4_K_M`; `Q4_0` auf rk3566/rk3568 |
-| `rkllm` | NPU, Sprachmodelle (RKLLM-Toolkit 1.3.1) | Hugging-Face-Modell | rk3588, rk3576 | rk3588: `w8a8`, `w8a8_g128`, `w8a8_g256`, `w8a8_g512` · rk3576: `w4a16`, `w4a16_g32`, `w4a16_g64`, `w4a16_g128`, `w8a8` | `w8a8` (rk3588), `w4a16` (rk3576) |
+| `rkllm` | NPU, Sprachmodelle (RKLLM-Toolkit 2.0.0, mit `--toolkit 1.x` 1.3.1) | Hugging-Face-Modell | rk3588, rk3576 | rk3588: `w8a8`, `w8a8_g128`, `w8a8_g256`, `w8a8_g512`, mit 2.0.0 auch `w4a8`, `w4a16` · rk3576: `w4a16`, `w4a16_g32`, `w4a16_g64`, `w4a16_g128`, `w8a8` | `w8a8` (rk3588), `w4a16` (rk3576) |
 | `rknn` | NPU, ONNX-Bild-/Audiomodelle (RKNN-Toolkit2 2.3.2) | lokale `.onnx`-Datei | alle vier | `fp16`, `i8` | `fp16` |
 
 <details>

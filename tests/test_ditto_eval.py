@@ -110,7 +110,8 @@ def test_options_follow_board_support(tmp_path):
     ev = make_eval(tmp_path)
     rk3566 = ev.options_for("Rockchip", "rk3566")
     assert "rkllm" not in rk3566 and set(rk3566) == {"gguf", "rknn"}
-    assert ev.options_for("Rockchip", "rk3588")["rkllm"] == ["w8a8", "w8a8_g128", "w8a8_g256", "w8a8_g512"]
+    assert ev.options_for("Rockchip", "rk3588")["rkllm"] == ["w8a8", "w8a8_g128", "w8a8_g256",
+                                                              "w8a8_g512", "w4a8", "w4a16"]
 
 
 @pytest.mark.parametrize("bad", [

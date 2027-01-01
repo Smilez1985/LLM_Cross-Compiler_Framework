@@ -54,6 +54,30 @@ _PROBE_KEY = r"^[A-Z][A-Z0-9_]{1,47}$"
 _SDK_NAME = r"^[A-Za-z0-9][A-Za-z0-9 ._+-]{0,39}$"   # a closed name: it reaches an AI's refusal text
 
 
+# A line of a toolkit's versions: a major version whose models only that major version's runtime loads ("2.x").
+_TOOLKIT_LINE = re.compile(r"^(\d{1,3})(?:\.x)?$", re.IGNORECASE | re.ASCII)
+
+
+def toolkit_line(version: str) -> str:
+    """The line of a toolkit version: "2.0.0" is "2.x"."""
+    return f"{str(version).split('.', 1)[0]}.x"
+
+
+def toolkit_name(toolkit: Optional[Dict[str, str]]) -> Optional[str]:
+    """A build's chosen toolkit {name, line, version} in words ("RKLLM-Toolkit 1.3.1"), None without a choice."""
+    return f"{toolkit['name']} {toolkit['version']}" if toolkit else None
+
+
+class SdkVersion(BaseModel):
+    """Another version of a format's toolkit the target's image has beside the default one (SdkNeeds.also): the newest
+    of an older line, whose models run only with that line's runtime. `board_quantizations` names the types a board
+    has with this version where they differ from the format's own list."""
+    model_config = ConfigDict(extra="forbid")
+
+    version: str = Field(pattern=_DOTTED_VERSION)
+    board_quantizations: Dict[str, List[str]] = Field(default_factory=dict)
+
+
 class SdkNeeds(BaseModel):
     """What a format's SDK needs on the board that runs the result, for the pre-flight check before a build
     (Core/consistency_manager.py): the toolkit that converts and its version, the probe keys of the board's runtime and
@@ -68,12 +92,46 @@ class SdkNeeds(BaseModel):
     driver_key: Optional[str] = Field(default=None, pattern=_PROBE_KEY)
     driver_min: Optional[str] = Field(default=None, pattern=_DOTTED_VERSION)
     driver_recommended: Optional[str] = Field(default=None, pattern=_DOTTED_VERSION)
+    # Further versions a build can choose, one per line (major version); `version` is the one a build takes by default
+    also: List[SdkVersion] = Field(default_factory=list, max_length=4)
 
     @model_validator(mode="after")
     def _driver(self):
         if (self.driver_min or self.driver_recommended) and not self.driver_key:
             raise ValueError(say("module.schema.driver_key"))
+        lines = self.lines()
+        if len(set(lines)) != len(lines):
+            raise ValueError(say("module.schema.sdk_lines", lines=", ".join(lines)))
         return self
+
+    def versions(self) -> List[str]:
+        """Every version a build can take, the default one first."""
+        return [self.version, *(v.version for v in self.also)]
+
+    def lines(self) -> List[str]:
+        """The lines of these versions ("2.x", "1.x"), the default one first."""
+        return [toolkit_line(v) for v in self.versions()]
+
+    def line(self, wanted: Optional[str]) -> Optional[str]:
+        """The offered line a request names as "1.x", "1" or the offered version itself ("1.3.1"); None when the
+        toolkit has none such."""
+        text = str(wanted or "").strip()
+        found = _TOOLKIT_LINE.match(text)
+        line = f"{int(found.group(1))}.x" if found else next((toolkit_line(v) for v in self.versions() if v == text),
+                                                             None)
+        return line if line in self.lines() else None
+
+    def version_of(self, line: Optional[str]) -> str:
+        """The version of an offered line (None or an unknown one: the default version)."""
+        return dict(zip(self.lines(), self.versions())).get(str(line), self.version)
+
+    def chosen(self, line: Optional[str]) -> "SdkNeeds":
+        """These needs as a build with that line has them: its version as `version`, the other lines in `also`."""
+        version = self.version_of(line)
+        if version == self.version:
+            return self
+        others = [SdkVersion(version=self.version), *(v for v in self.also if v.version != version)]
+        return self.model_copy(update={"version": version, "also": others})
 
 
 # The model formats a conversion takes (target.yml formats.input, the module template's input list).
@@ -127,6 +185,12 @@ class FormatCapability(BaseModel):
         for board, quant in self.board_default_quantization.items():
             if quant not in self.board_quantizations.get(board, self.quantizations):
                 problems.append(say("module.schema.board_default", board=board, type=repr(quant)))
+        for other in self.sdk.also if self.sdk is not None else []:
+            for board, quants in other.board_quantizations.items():
+                extra = set(quants) - known
+                if extra or not quants:
+                    problems.append(say("module.schema.board_types", board=f"{board} ({other.version})",
+                                        types=sorted(extra)))
         for name, values in (("needs_imatrix", self.needs_imatrix), ("dataset_required_for", self.dataset_required_for)):
             extra = set(values) - known
             if extra:
@@ -150,15 +214,33 @@ class FormatCapability(BaseModel):
             found = next((q for a, q in self.aliases.items() if a.casefold() == wanted), None)
         return found
 
-    def quantizations_for(self, board: Optional[str]) -> List[str]:
+    def toolkits(self) -> List[str]:
+        """The toolkit lines a build of this format can choose ("2.x", "1.x"), the default one first; empty when the
+        format has one toolkit version or none (there is nothing to choose)."""
+        return self.sdk.lines() if self.sdk is not None and self.sdk.also else []
+
+    def toolkit_for(self, wanted: Optional[str]) -> Optional[str]:
+        """The line a build takes: the one named (None when the format does not offer it), the default one when none is
+        named; None for a format without a choice."""
+        lines = self.toolkits()
+        if not lines or self.sdk is None:
+            return None
+        return self.sdk.line(wanted) if wanted else lines[0]
+
+    def quantizations_for(self, board: Optional[str], toolkit: Optional[str] = None) -> List[str]:
+        """The types a board has in this format, with the toolkit line `toolkit` (None: the default one)."""
+        if board and toolkit and self.sdk is not None:
+            other = next((v for v in self.sdk.also if toolkit_line(v.version) == toolkit), None)
+            if other is not None and board in other.board_quantizations:
+                return list(other.board_quantizations[board])
         if board and board in self.board_quantizations:
             return list(self.board_quantizations[board])
         return list(self.quantizations)
 
-    def default_for(self, board: Optional[str]) -> str:
-        if board and board in self.board_default_quantization:
+    def default_for(self, board: Optional[str], toolkit: Optional[str] = None) -> str:
+        allowed = self.quantizations_for(board, toolkit)
+        if board and self.board_default_quantization.get(board) in allowed:
             return self.board_default_quantization[board]
-        allowed = self.quantizations_for(board)
         return self.default_quantization if self.default_quantization in allowed else allowed[0]
 
 
@@ -181,6 +263,7 @@ class TargetCapabilities(BaseModel):
             problems.append(say("module.schema.default_board", board=repr(self.default_board)))
         for fmt, cap in self.formats.items():
             referenced = set(cap.boards or []) | set(cap.board_quantizations) | set(cap.board_default_quantization)
+            referenced |= {b for v in (cap.sdk.also if cap.sdk is not None else []) for b in v.board_quantizations}
             unknown = referenced - set(self.boards)
             if unknown:
                 problems.append(say("module.schema.format_boards", format=fmt, boards=sorted(unknown)))
@@ -237,11 +320,11 @@ class TargetCapabilities(BaseModel):
         note = say("module.board.variant_note", chip=name, board=entry.board, reason=entry.reason)
         return say("module.board.sourced", text=note, source=entry.source) if entry.source else note
 
-    def normalize(self, fmt: str, board: Optional[str], quantization: Optional[str]
+    def normalize(self, fmt: str, board: Optional[str], quantization: Optional[str], toolkit: Optional[str] = None
                   ) -> Tuple[str, Optional[str], Optional[str]]:
         """The values a build really runs with: canonical spellings, the board the scripts fall back to when
-        none is given, and the board's default quantization. Unknown values are passed through unchanged
-        (check_request reports them)."""
+        none is given, and the board's default quantization (with the toolkit line `toolkit`, None: the default one).
+        Unknown values are passed through unchanged (check_request reports them)."""
         fmt = self.canonical_format(fmt) or fmt
         cap = self.formats.get(fmt)
         if board:
@@ -253,17 +336,22 @@ class TargetCapabilities(BaseModel):
             elif self.default_board in boards:
                 board = self.default_board
         if cap is not None:
-            quantization = cap.canonical(quantization) or quantization or cap.default_for(board)
+            quantization = cap.canonical(quantization) or quantization or cap.default_for(
+                board, cap.toolkit_for(toolkit))
         return fmt, board, quantization
 
     def check_request(self, fmt: str, board: Optional[str], quantization: Optional[str],
-                      dataset: bool = False, imatrix: bool = False) -> List[str]:
+                      dataset: bool = False, imatrix: bool = False, toolkit: Optional[str] = None) -> List[str]:
         """Problems with a build request, as user-facing sentences (empty list: the request is valid).
         The values are normalized first (see normalize()); validate what will actually be built."""
-        fmt, board, quantization = self.normalize(fmt, board, quantization)
+        fmt, board, quantization = self.normalize(fmt, board, quantization, toolkit)
         cap = self.formats.get(fmt)
         if cap is None:
             return [say("svc.check.format", format=fmt, known=', '.join(self.formats))]
+        line = cap.toolkit_for(toolkit)
+        if toolkit and line is None:
+            return [say("svc.check.toolkit", toolkit=toolkit, format=fmt, known=", ".join(cap.toolkits()))
+                    if cap.toolkits() else say("svc.check.no_toolkit", format=fmt)]
         problems = []
         if board is None and cap.board_quantizations and len(self.boards_for(fmt)) > 1:
             return [say("svc.check.board", format=fmt, boards=', '.join(self.boards_for(fmt)))]
@@ -272,9 +360,14 @@ class TargetCapabilities(BaseModel):
         elif board is not None and board not in self.boards_for(fmt):
             problems.append(say("svc.check.not_on_board", format=fmt, board=board,
                                 boards=', '.join(self.boards_for(fmt))))
-        quant = cap.canonical(quantization) or quantization or cap.default_for(board)
-        allowed = cap.quantizations_for(board)
-        if quant not in allowed:
+        quant = cap.canonical(quantization) or quantization or cap.default_for(board, line)
+        allowed = cap.quantizations_for(board, line)
+        if quant not in allowed and line and board and quant in cap.quantizations_for(board):
+            # another line of the toolkit makes the type on this board: say which one was asked
+            problems.append(say("svc.check.quantization_toolkit", type=quant, format=fmt, board=board, toolkit=line,
+                                known=", ".join(allowed), others=", ".join(
+                                    t for t in cap.toolkits() if quant in cap.quantizations_for(board, t))))
+        elif quant not in allowed:
             where = {"board": board} if board else {}
             problems.append(say("svc.check.quantization_on" if board else "svc.check.quantization", type=quant,
                                 format=fmt, known=", ".join(allowed), **where))

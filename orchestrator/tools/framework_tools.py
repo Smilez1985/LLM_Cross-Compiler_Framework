@@ -225,6 +225,15 @@ def build_fields(service) -> dict:
             return None
         return Choices(tuple(cap.quantizations), dict(cap.aliases), f"for {args['format']} ({args['target']})")
 
+    def toolkits(args):
+        c = caps(args)
+        cap = c.formats.get(args.get("format")) if c else None
+        if cap is None or not cap.toolkits():
+            return None   # nothing to choose: the service says so when one is named
+        named = {spelling: line for line, version in zip(cap.toolkits(), cap.sdk.versions())
+                 for spelling in (version, line.split(".", 1)[0])}
+        return Choices(tuple(cap.toolkits()), named, f"for {args['format']} ({args['target']})")
+
     return {
         "model": FieldMeta(kind="path"),
         "revision": FieldMeta(kind="trust"),
@@ -233,6 +242,7 @@ def build_fields(service) -> dict:
         "board": FieldMeta(kind="choice", choices_from=safely(boards), list_tool="get_target_capabilities"),
         "quantization": FieldMeta(kind="choice", choices_from=safely(quantizations),
                                   list_tool="get_target_capabilities"),
+        "toolkit": FieldMeta(kind="choice", choices_from=safely(toolkits), list_tool="get_target_capabilities"),
         "dataset_path": FieldMeta(kind="path"),
     }
 
