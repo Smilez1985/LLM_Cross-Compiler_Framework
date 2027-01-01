@@ -4313,7 +4313,8 @@ entscheidet nie über ein Löschen: nicht über ihr eigenes Formular, eine Dauer
   das vor seiner Liste gemacht wurde, oder ein von Hand geändertes Dockerfile); für ein Modul im eigenen Targets-Ordner
   schreibt Mojo Miracle die fehlenden Schritte in das Dockerfile, erst nach deinem eigenen Ja zum gezeigten Plan: Die
   alte Datei wird vorher aufgehoben, auf diesem Computer wird nichts installiert. **Geplant, nicht gebaut:** der Orange
-  Pi 6 als erster Fall (sein NPU-Toolchain braucht eine Bewerbung beim Hersteller; für ihn wird noch nichts gemacht).
+  Pi 6 als erster Fall (seine NPU-Toolchain ist eine
+  Herstellerdatei, deren Lizenzbedingungen noch zu prüfen sind; für ihn wird noch nichts gemacht).
 - **Ein eigenes Modul löschen:** `llm-cli module delete TARGET` und **Build > Targets... > Modul löschen...** zeigen
   zuerst die genaue Liste (der Ordner des Moduls und die Datei seiner privaten Werte, gezählt, nie gezeigt); „Nein“ ist
   die Vorgabe, und es geht in den Papierkorb oder endgültig, vorher im Audit festgehalten. Nur ein Modul des eigenen
