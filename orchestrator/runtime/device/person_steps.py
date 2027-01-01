@@ -925,13 +925,20 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
 
     A package with Docker images (`docker`, or `package` carrying them) for a board whose stored probe measured less
     than 2 GB of memory is refused before anything is packaged or uploaded (docker_refusal, as `package_error`); a
-    board never probed is left to deploy.sh, which measures it there (Core/docker_offer.py)."""
+    board never probed is left to deploy.sh, which measures it there (Core/docker_offer.py). In the same way a
+    `.rkllm` model is refused for a board whose stored probe names a runtime of the other line (rkllm_refusal; a
+    finished package: by the deploy itself)."""
     from orchestrator.Core.deployment_manager import DeployError, make_package, package_carries_images, package_folder
     done = BuildDeploy(package=Path(package) if package is not None else None)
     stop = getattr(cancel, "is_set", None)
     with_docker = package_carries_images(done.package) if done.package is not None else bool(docker)
     if with_docker:
-        refusal = docker_refusal(framework, state_dir, endpoint.host)
+        refusal = docker_refusal(framework, state_dir, endpoint)
+        if refusal is not None:
+            done.package_error = refusal
+            return done
+    elif done.package is None:
+        refusal = rkllm_refusal(framework, state_dir, source, endpoint, user)
         if refusal is not None:
             done.package_error = refusal
             return done
@@ -1011,7 +1018,30 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
     return done
 
 
-def docker_refusal(framework: Any, state_dir: Any, address: str) -> Optional[Exception]:
+def _state_folder(framework: Any, state_dir: Any) -> Any:
+    """The per-user folder: `state_dir` (or what the function it is names), else the framework's."""
+    folder = state_dir() if callable(state_dir) else state_dir
+    return folder or getattr(getattr(framework, "config", None), "user_state_dir", None)
+
+
+def rkllm_refusal(framework: Any, state_dir: Any, source: Any, endpoint: Any, user: str) -> Optional[Exception]:
+    """Why the build or model file `source` may not go to the board (a DeployError with the step that probes the board
+    again), or None: a `.rkllm` model whose runtime line is not the one the board's stored probe names
+    (Core/rkllm_models.py). A source that cannot be read is left to the packaging, which says why."""
+    from orchestrator.Core.deployment_manager import DeployError, package_folder, resolve_model_artifact, \
+        resolve_package_source
+    from orchestrator.Core.rkllm_models import board_refusal, file_model
+    try:
+        model = file_model(resolve_model_artifact(resolve_package_source(framework, source, package_folder(framework))))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return None
+    why = board_refusal(model, _state_folder(framework, state_dir), endpoint.host, endpoint.port)
+    if why is None:
+        return None
+    return DeployError(why, code="not_supported").with_steps(("board.probe", {"host": endpoint.host, "user": user}))
+
+
+def docker_refusal(framework: Any, state_dir: Any, endpoint: Any) -> Optional[Exception]:
     """Why a package with Docker images may not go to the board at `address` (a DeployError carrying the next step
     "deploy.package" of orchestrator/utils/next_steps), or
     None: Core/docker_offer.py's rule over the memory of the board's stored probe (`state_dir` the per-user folder or
@@ -1019,19 +1049,12 @@ def docker_refusal(framework: Any, state_dir: Any, address: str) -> Optional[Exc
     is not refused here: deploy.sh measures it on the board."""
     from orchestrator.Core.deployment_manager import DeployError
     from orchestrator.Core.docker_offer import docker_offer
-    from orchestrator.runtime.device.devices import DeviceNotFound, resolve_device
-    from orchestrator.runtime.profile import ProfileError, ProfileStore
-    folder = state_dir() if callable(state_dir) else state_dir
-    folder = folder or getattr(getattr(framework, "config", None), "user_state_dir", None)
-    if not folder:
+    from orchestrator.runtime.device.devices import stored_profile
+    folder = _state_folder(framework, state_dir)
+    profile = stored_profile(folder, endpoint.host, endpoint.port) if folder else None
+    if profile is None:
         return None
-    try:
-        store = ProfileStore(Path(folder))
-        profile = store.load_device(resolve_device(store, address))
-        ram = profile.int_value("RAM_TOTAL_MB") if profile is not None else None
-    except (DeviceNotFound, ProfileError, ValueError, OSError):
-        return None
-    offer = docker_offer(ram)
+    offer = docker_offer(profile.int_value("RAM_TOTAL_MB"))
     if not offer.refused:
         return None
     return DeployError(offer.text + " Nothing was packaged or uploaded.",

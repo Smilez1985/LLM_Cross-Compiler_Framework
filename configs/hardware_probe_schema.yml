@@ -1806,7 +1806,9 @@ keys:
     perf: recorded
     platforms: [linux]
     sources:
-      linux: "version string inside an installed librkllmrt.so (unverified)"
+      linux: >-
+        the text "RKLLM SDK (version: 2.0.0" inside the first librkllmrt.so of the loader's folders (from 1.1 on; an
+        older library names none: not_determined); read on a board with a Rockchip NPU, never by loading the library
     normalise: "digits and dots only; compared and displayed, never placed on a command line"
     consumers: [preflight, deploy]
   RKNN_RUNTIME_VERSION:
@@ -1819,7 +1821,9 @@ keys:
     perf: recorded
     platforms: [linux]
     sources:
-      linux: "version string inside an installed librknnrt.so (unverified)"
+      linux: >-
+        the text "librknnrt version: 2.3.2" inside the first librknnrt.so of the loader's folders; read on a board with
+        a Rockchip NPU, never by loading the library
     normalise: "digits and dots only; compared and displayed, never placed on a command line"
     consumers: [preflight, deploy]
   USB_ROCKCHIP_PID:

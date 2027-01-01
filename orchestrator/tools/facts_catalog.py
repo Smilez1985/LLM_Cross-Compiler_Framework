@@ -34,8 +34,9 @@ from orchestrator.tools.spec import CallWarning
 # (artifact_from_other_computer, transfer_unsupported; DESIGN round 8). 3: snapshot_no_room (eighth round, answer
 # 2) and why a board cannot be reached (device_host_down, device_port_closed, device_auth_failed,
 # device_host_key_changed instead of device_unreachable and host_key_changed; N6). 4: gui_not_open (W4: the GUI tool of an
-# AI app when no framework window is open).
-DELEGATION_RULES_VERSION = 5
+# AI app when no framework window is open). 5: module_flags_undecided. 6: runtime_other_line (a model whose runtime
+# line is not the board's; DESIGN round 175).
+DELEGATION_RULES_VERSION = 6
 
 # Starting values (design [A7]), tuned with the evals.
 GB = 1000 ** 3
@@ -97,6 +98,8 @@ BLOCKERS: Dict[str, BlockerSpec] = {
     "unsafe_filename": BlockerSpec("not_supported"),
     "size_unknown": BlockerSpec("not_supported"),
     "image_problem": BlockerSpec("not_supported", person_action="action.pin_image", step="settings.pin_image"),
+    # a .rkllm model for a board whose probe names the other line of the RKLLM runtime (Core/rkllm_models.py)
+    "runtime_other_line": BlockerSpec("not_supported", person_action="action.fit_runtime", step="board.probe"),
     "gated_no_access": BlockerSpec("needs_person", person_action="action.hf_access", also=("permission_denied",),
                                    step="hf.access"),
     "unknown_repository": BlockerSpec("unknown_id", also=("invalid_value",)),
@@ -338,7 +341,7 @@ TOOL_FACTS: Dict[str, ToolFacts] = {
     "create_deploy_package": ToolFacts(_FS({"disk_full", "image_problem", "artifact_unknown"}), _FS({"disk_tight"}),
                                        _FS(), "builds",
                                        "delete the package (deletion dialog)"),
-    "deploy_to_device": ToolFacts(_DEVICE, _FS({"device_model_replaced"}), _FS(),
+    "deploy_to_device": ToolFacts(_DEVICE | {"runtime_other_line"}, _FS({"device_model_replaced"}), _FS(),
                                   "devices", "cannot: the files are on the board; remove them there"),
     "probe_local_hardware": ToolFacts(delegable="hardware", undo="nothing to undo"),
     "probe_remote_device": ToolFacts(_DEVICE, delegable="devices", undo="nothing to undo"),

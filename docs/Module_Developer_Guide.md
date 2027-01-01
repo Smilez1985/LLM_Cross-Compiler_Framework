@@ -1797,6 +1797,15 @@ probe such a board again.
 Mali GPUs are also found in the device tree's `soc` nodes, where some vendors put them, and `SUPPORTS_MX3` goes by
 MemryX's own ids (PCI `1fe9`, USB `38e0`).
 
+### 11.11 The versions of Rockchip's runtimes (probe 3.6.0)
+
+On a board with a Rockchip NPU, probe 3.6.0 (`PROBE_TOOL_VERSION=3.6.0`) writes `RKLLM_RUNTIME_VERSION` and
+`RKNN_RUNTIME_VERSION`. It reads them from the text in the first `librkllmrt.so` and `librknnrt.so` of the folders the
+loader searches and never loads the library. A library that names no version (`librkllmrt` 1.0) is left out with
+`not_determined:RKLLM_RUNTIME_VERSION`; a library in another folder, for example inside a program of its own, is not
+found. Older probes never wrote the two keys: probe such a board again. The check before a build and the
+[deployment](Features.md#deployment) use them.
+
 ## 12. Bundle building blocks
 
 The board bundle (deploy way 3, [Features](Features.md#the-board-bundle)) is made from building blocks. A block is one

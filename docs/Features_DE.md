@@ -660,7 +660,17 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   sha256 hat (dasselbe Paket noch einmal deployt kopiert nichts), und der temporäre Ordner wird gelöscht. Für GGUF gibt es aus, wie du das Modell mit dem Startskript der
   [selbst gebauten Laufzeit](#laufzeit-auf-dem-board-selbst-gebautes-llamacpp) startest, wenn sie auf dem Board
   installiert ist (auf 127.0.0.1 mit dem Schlüssel des Boards), sonst, wie du sie deployst; auf einen
-  `llama-server` aus dem `PATH` des Boards verweist es nie. Für RKLLM nennt es die RKLLM-Runtime.
+  `llama-server` aus dem `PATH` des Boards verweist es nie. Für RKLLM nennt es die Laufzeit, die das
+  Modell braucht.
+- **RKLLM-Modelle und die Laufzeit des Boards:** Ein `.rkllm`-Modell läuft nur mit einer Laufzeit (`librkllmrt.so`)
+  seiner eigenen Hauptversion, 1.x oder 2.x. Das Framework liest die Version aus der Datei, bei eigenen Builds und bei
+  fremden Dateien, und vergleicht sie mit der letzten Hardware-Probe des Boards. Passen sie nicht zusammen, lehnt es das
+  Modell ab, bevor etwas gepackt oder hochgeladen wird, und nennt beide Versionen; hast du eine andere Laufzeit
+  installiert, lies das Board neu aus. `deploy.sh` sieht sich die Bibliotheken des Boards noch einmal an und hält an,
+  bevor es das Modell installiert, wenn nur die andere Version da ist. `RKLLM_RUNTIME=/ordner/librkllmrt.so sh deploy.sh`
+  nennt eine Laufzeit in einem anderen Ordner. Eine Laufzeit, die nicht gefunden wurde oder keine Version nennt (1.0),
+  ist nur ein Hinweis, weil Programme wie RKLLama ihre eigene mitbringen. Die Laufzeit selbst liefert das Framework noch
+  nicht aus.
 - **Docker-Modus** (`--docker`, Option in der GUI): packt zusätzlich Container-Images ein und startet sie auf dem
   Board. Dieser Modus ist experimentell und in dieser Version nicht geprüft. Ein Image kommt nur ins Paket, wenn es
   per Digest festgelegt ist (`image_inference_runtime: name@sha256:...`) oder auf diesem Rechner gebaut wurde (es

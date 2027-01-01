@@ -187,6 +187,11 @@ TEXTS = {
             "package without Docker images."),
         "core.deploy.cancelled": "Packaging was cancelled; no package was written.",
         "core.deploy.address": "the board's address must be a host name or an IP address with a port from 1 to 65535",
+        "core.rkllm.no_model": "'{name}' ends in .rkllm but is no RKLLM model (its first bytes are not those of one).",
+        "core.rkllm.other_line": (
+            "{name} needs an RKLLM runtime {line}, and this board's last probe found version {runtime}, which cannot "
+            "load it. Nothing was uploaded. Build the model again with the toolkit of the board's line, or install a "
+            "runtime {line} on the board and probe it again."),
         "core.deploy.refused": "Refusing to deploy '{name}': not a model file ({known}).",
         "core.deploy.next_offline": "Package while offline mode is off, or without Docker images.",
         "core.deploy.image_failed": "The image {image} could not be packaged: {why}",
@@ -578,6 +583,12 @@ TEXTS = {
         "core.deploy.cancelled": "Das Verpacken wurde abgebrochen; es wurde kein Paket geschrieben.",
         "core.deploy.address":
             "die Adresse des Boards muss ein Hostname oder eine IP-Adresse mit einem Port von 1 bis 65535 sein",
+        "core.rkllm.no_model":
+            "„{name}“ endet auf .rkllm, ist aber kein RKLLM-Modell (die ersten Bytes sind nicht die eines solchen).",
+        "core.rkllm.other_line": (
+            "{name} braucht eine RKLLM-Laufzeit {line}, die letzte Probe dieses Boards fand aber Version {runtime}, "
+            "und die kann es nicht laden. Es wurde nichts hochgeladen. Baue das Modell mit dem Toolkit der Reihe des "
+            "Boards neu, oder installiere eine Laufzeit {line} auf dem Board und prüfe es noch einmal mit der Probe."),
         "core.deploy.refused": "„{name}“ wird nicht ausgeliefert: keine Modelldatei ({known}).",
         "core.deploy.next_offline": "Verpacke, solange der Offline-Modus aus ist, oder ohne Docker-Images.",
         "core.deploy.image_failed": "Das Image {image} ließ sich nicht verpacken: {why}",

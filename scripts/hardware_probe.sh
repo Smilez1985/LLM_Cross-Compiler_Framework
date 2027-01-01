@@ -35,7 +35,7 @@ set -u
 LC_ALL=C
 export LC_ALL
 
-PROBE_VERSION=3.5.0
+PROBE_VERSION=3.6.0
 OUTPUT_FILE=target_hardware_config.txt
 INSTALL_TOOLS=0
 TOOLCHAIN=1
@@ -1054,6 +1054,21 @@ if [ -n "$RKNODE" ]; then
         DRV=""
     done
     if [ -n "$DRV" ]; then put RKNPU_DRIVER_VERSION "$DRV"; else warn "needs_root:RKNPU_DRIVER_VERSION"; fi
+    # Rockchip's runtimes by the text the library names itself with (librkllmrt from 1.1 on, librknnrt from 1.6),
+    # read from the first one the loader finds, never by loading it.
+    runtime_version() {  # KEY FILE TEXT: writes the version of the library
+        for folder in $LIBRARY_FOLDERS; do
+            lib=$(f "$folder/$2")
+            [ -f "$lib" ] || continue
+            v=$(tr -c ' -~' '\n' <"$lib" 2>/dev/null | sed -n "s/^.*$3\([0-9][0-9.]*\).*\$/\1/p" | head -n1)
+            if [ -n "$v" ]; then put "$1" "$v" "$P_DOTTED"; else warn "not_determined:$1"; fi
+            return 0
+        done
+    }
+    LIBRARY_FOLDERS="/usr/local/lib /usr/local/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu /usr/lib/aarch64-linux-gnu \
+    /lib/arm-linux-gnueabihf /usr/lib/arm-linux-gnueabihf /lib64 /usr/lib64 /lib /usr/lib /vendor/lib64 /system/lib64"
+    runtime_version RKLLM_RUNTIME_VERSION librkllmrt.so 'RKLLM SDK (version: '
+    runtime_version RKNN_RUNTIME_VERSION librknnrt.so 'librknnrt version: '
 fi
 # The NPU of the CIX P1 (Arm China Zhouyi Z3): the firmware's ACPI device or the device tree's node says that it is
 # there, its driver makes /dev/aipu. Some distributions keep the driver from loading: the NPU is named all the same.

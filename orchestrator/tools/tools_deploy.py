@@ -566,6 +566,16 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             raise blocked("device_busy", f"A deploy to {device.label} is running ({jid}); one deploy per device at a "
                           "time.", f"Wait for job {jid} with get_job_status.")
         path = package_path(inp.package_id)
+        from orchestrator.Core.rkllm_models import NotRkllm, board_refusal, package_model
+        try:
+            refused = board_refusal(package_model(path), store.state_dir, device.host, device.port)
+        except NotRkllm as e:
+            raise ToolError(f"{e} Nothing was deployed.", code="invalid_value", field="package_id",
+                            next="Package the built model again with create_deploy_package.") from None
+        if refused:
+            raise blocked("runtime_other_line", refused, "Build the model again with the other toolkit, or ask the "
+                          "person to install the matching runtime on the board and to probe it again.",
+                          field="package_id")
         fp = read_host_key(device)
         digest = package_sha256(path)
         manifest = package_manifest(path)

@@ -37,7 +37,7 @@ param(
     [switch]$NoPair
 )
 
-$ProbeVersion = '3.5.0'
+$ProbeVersion = '3.6.0'
 if ($OutputFile -eq '') { [Console]::Error.WriteLine('Usage: hardware_probe.ps1 [-OutputFile FILE|-] [-Elevate] [-NoToolchain] [-NoPair]'); Exit 2 }
 if ($OutputFile -ne '-') {
     # Absolute, because an elevated restart starts in another folder.

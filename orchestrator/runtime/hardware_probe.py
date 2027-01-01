@@ -54,7 +54,7 @@ import time
 from datetime import datetime, timezone
 
 TOOL = "python"
-TOOL_VERSION = "3.5.0"
+TOOL_VERSION = "3.6.0"
 SCHEMA = "2"
 FILE_NAME = "target_hardware_config.txt"
 MAX_VALUE = 4096
@@ -78,6 +78,17 @@ _TOOLCHAIN = r"^(gcc|clang|appleclang|msvc|icx)-\d{1,4}(\.\d{1,6}){0,3}$"
 _ARCHES = ("x86_64", "x86", "arm64", "armv7", "armv6", "riscv64", "ppc64le", "s390x", "loongarch64", "other")
 _X86 = ("x86_64", "x86")
 _ARM = ("arm64", "armv7", "armv6")
+
+# Where the loader of a board finds Rockchip's runtimes, in its order, and the text each library names itself with
+# (read in the released files: librkllmrt from 1.1 on, librknnrt from 1.6).
+LIBRARY_FOLDERS = ("/usr/local/lib", "/usr/local/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu",
+                   "/usr/lib/aarch64-linux-gnu", "/lib/arm-linux-gnueabihf", "/usr/lib/arm-linux-gnueabihf",
+                   "/lib64", "/usr/lib64", "/lib", "/usr/lib", "/vendor/lib64", "/system/lib64")
+ROCKCHIP_RUNTIMES = (
+    ("RKLLM_RUNTIME_VERSION", "librkllmrt.so", re.compile(rb"RKLLM SDK \(version: (\d[\d.]{0,15})")),
+    ("RKNN_RUNTIME_VERSION", "librknnrt.so", re.compile(rb"librknnrt version: (\d[\d.]{0,15})")),
+)
+LIBRARY_MAX_BYTES = 64 * 1024 * 1024
 
 # One OpenCL platform as "<short name>:<major>.<minor>", and how many are kept (KEYS and opencl_platforms read both).
 _OPENCL_ITEM = r"^[a-z0-9]([a-z0-9-]{0,46}[a-z0-9])?:\d{1,2}\.\d{1,2}$"
@@ -1977,6 +1988,25 @@ class Probe:
                 return "/dev/accel/" + os.path.basename(node)
         return None
 
+    def _rockchip_runtimes(self):
+        """The versions of Rockchip's runtimes: read from the first library the loader finds, never by loading it. A
+        library that names no version (librkllmrt 1.0) is a warning, no library is none."""
+        for key, name, marker in ROCKCHIP_RUNTIMES:
+            for folder in LIBRARY_FOLDERS:
+                path = self.path(folder + "/" + name)
+                if not os.path.isfile(path):
+                    continue
+                try:
+                    with open(path, "rb") as f:
+                        found = marker.search(f.read(LIBRARY_MAX_BYTES))
+                except OSError:
+                    found = None
+                if found:
+                    self.put(key, found.group(1).decode("ascii"))
+                else:
+                    self.warn("not_determined", key)
+                break
+
     def _rknpu_driver_version(self):
         """The vendor rknpu driver's version: its module version, its world-readable procfs node (/proc/rknpu/version,
         "RKNPU driver: v0.9.6") or its debugfs node (root only)."""
@@ -2165,6 +2195,7 @@ class Probe:
                     self.put("RKNPU_DRIVER_VERSION", version)
                 else:
                     self.warn("needs_root", "RKNPU_DRIVER_VERSION")
+                self._rockchip_runtimes()
             elif self._cix_npu():
                 described = ("cix", "zhouyi-z3", "/dev/aipu" if self.exists("/dev/aipu") else None)
                 if described[2] is None:

@@ -33,6 +33,8 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.Core.builder import BUILD_MANIFEST, MODEL_FILE_SUFFIXES, is_staging_folder
 from orchestrator.remote.address import USER_PATTERN, valid_host, valid_user
 from orchestrator.remote.text import LINE_CHARS, OUTPUT_LINES, keep_tail
+from orchestrator.Core.rkllm_models import NotRkllm, RkllmModel, board_refusal, file_model, package_model
+from orchestrator.Core.rkllm_models import deploy_sh_lines as rkllm_sh_lines
 from orchestrator.utils.helpers import sha256_fileobj, write_sha256sums
 from orchestrator.utils.helpers import sha256_file  # deployment_manager.sha256_file, a public name
 from orchestrator.utils.next_steps import WithSteps
@@ -421,6 +423,7 @@ class DeploymentManager:
         build_dir = Path(artifact_path) if Path(artifact_path).is_dir() else None
         try:
             artifact_path = resolve_model_artifact(Path(artifact_path))
+            rkllm = file_model(artifact_path)
         except (OSError, ValueError) as e:
             raise DeployError(said_of(e), code="invalid_value") from None
 
@@ -471,7 +474,7 @@ class DeploymentManager:
             try:
                 script_content = self._generate_deploy_script(
                     artifact_path.name, flags_str, use_docker, inference_image, load_names, kv_cache=kv_cache,
-                    model_sha256=sha256_file(artifact_path))
+                    model_sha256=sha256_file(artifact_path), rkllm=rkllm)
             except ValueError as e:
                 raise DeployError(str(e), code="not_supported") from None
 
@@ -602,7 +605,8 @@ class DeploymentManager:
     def _generate_deploy_script(self, artifact, flags, use_docker,
                                 inference_image: str = DEFAULT_INFERENCE_IMAGE,
                                 load_names: Optional[Dict[str, str]] = None, *,
-                                kv_cache: Optional[str] = None, model_sha256: Optional[str] = None) -> str:
+                                kv_cache: Optional[str] = None, model_sha256: Optional[str] = None,
+                                rkllm: Optional[RkllmModel] = None) -> str:
         """deploy.sh of a package. The packed images are started by the names their tarballs carry (`load_names`,
         from _export_docker_images) with `--pull never`: the device runs exactly what the package holds, and a device
         where an image is missing fails instead of pulling a look-alike from a registry.
@@ -612,7 +616,8 @@ class DeploymentManager:
         image is loaded only when the board's Docker does not hold its id yet, and the package's own container
         (labelled CONTAINER_LABEL) is replaced; a container of that name the framework did not start is never
         removed: deploy.sh stops and says so. Before it loads an image, deploy.sh measures the board's memory and stops
-        below 2 GB, with a note from 2 to under 4 GB (Core/docker_offer.py deploy_sh_lines)."""
+        below 2 GB, with a note from 2 to under 4 GB (Core/docker_offer.py deploy_sh_lines). Before it installs an
+        RKLLM model (`rkllm`), it stops when the board has only a runtime of the other line (Core/rkllm_models.py)."""
         names = load_names or {}
         q = shlex.quote(str(artifact))
         if model_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", model_sha256):
@@ -665,6 +670,7 @@ class DeploymentManager:
         elif str(artifact).lower().endswith(MODEL_SUFFIXES):
             # A model file is data, not a program: install it and say how to run it.
             script.extend([
+                *(rkllm_sh_lines(rkllm) if rkllm is not None else []),
                 "echo '[2/3] Installing model...'",
                 *_install_model_lines(q, model_sha256, "[3/3] Model installed: "),
             ])
@@ -685,8 +691,10 @@ class DeploymentManager:
                     "llm-cli device runtime build <device> and llm-cli device runtime deploy <device>.'",
                     "fi",
                 ])
-            elif str(artifact).lower().endswith(".rkllm"):
-                script.append("echo 'Run it with the RKLLM runtime (librkllmrt, rkllm_server_demo or RKLLama) on the RK3588/RK3576.'")
+            elif rkllm is not None:
+                runtime = f"an RKLLM runtime {rkllm.line}" if rkllm.line else "the RKLLM runtime"
+                script.append(f"echo 'Run it with {runtime} (librkllmrt, rkllm_server_demo or RKLLama) on the "
+                              "RK3588/RK3576.'")
         else:
             # Only model files are deployed without Docker; never make an arbitrary artifact executable.
             raise ValueError(say("core.deploy.refused", name=artifact, known=', '.join(MODEL_SUFFIXES)))
@@ -792,6 +800,12 @@ class DeploymentManager:
         from orchestrator.remote.own_account import ACCOUNT
         if user == ACCOUNT and package_carries_images(Path(package)):
             return DeployResult(False, device_state="ok", reason=NO_DOCKER_TEXT.format(account=ACCOUNT))
+        try:
+            refused = board_refusal(package_model(Path(package)), self._state_dir(), host, port)
+        except NotRkllm as e:
+            refused = said_of(e)
+        if refused:   # the model needs the other line of the RKLLM runtime, or is no model at all
+            return DeployResult(False, device_state="ok", reason=refused)
 
         from orchestrator.remote.ssh_config import needs_proxy
         # A board reached through a ProxyJump or ProxyCommand of the framework's own settings answers only through the

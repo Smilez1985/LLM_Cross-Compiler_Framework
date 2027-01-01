@@ -6981,7 +6981,23 @@ Beim Bau unter demselben Mandat festgelegt:
   eigenen Ordner. Bei 2.x wird eine für den Build angegebene Kontextlänge nicht weitergegeben, und das Log sagt es.
 - Noch nicht gesehen: eine Umwandlung mit 2.0.0 und ein 2.x-Modell auf einem Board.
 
-In dieser Reihenfolge: der Build (fertig), das Erkennen und die Prüfungen, dann die Laufzeiten auf dem Board. Ein
+Beim Bau des Erkennens und der Prüfungen unter demselben Mandat festgelegt:
+
+- Beide Hardware-Proben lesen die Versionen von `librkllmrt.so` und `librknnrt.so` aus dem Text in der Bibliothek, in
+  den Ordnern, die der Loader eines Boards durchsucht, und laden sie nie. Die zwei Schlüssel standen im Schema, ohne
+  dass eine Probe sie schrieb, die Prüfung vor dem Build hatte also nie eine Laufzeit zum Vergleichen. Probe-Version
+  3.6.0.
+- Ein Modell wird nur abgelehnt, wenn beide Reihen bekannt sind und sich unterscheiden. Eine unbekannte Zahl, eine
+  Bibliothek ohne Versionsangabe (1.0) und gar keine Bibliothek sind Hinweise, weil Programme wie RKLLama ihre eigene
+  Bibliothek mitbringen.
+- Die Ablehnung kommt aus der gespeicherten Probe des Boards, bevor etwas gepackt oder hochgeladen wird: für die
+  Person, für ein fertiges Paket und für eine KI vor ihrer Frage. `deploy.sh` sieht auf dem Board noch einmal nach, weil
+  eine Probe alt sein und ein Paket ohne das Framework reisen kann; dort genügt eine passende Bibliothek, und
+  `RKLLM_RUNTIME` nennt eine in einem anderen Ordner. Ein Paket mit Docker-Images wird nicht geprüft: Dort zählt die
+  Laufzeit des Containers.
+- Eine Datei, die auf `.rkllm` endet, aber nicht den Kopf eines RKLLM-Modells hat, wird nicht gepackt.
+
+In dieser Reihenfolge: der Build (fertig), das Erkennen und die Prüfungen (fertig), dann die Laufzeiten auf dem Board. Ein
 `.rkllm`-Modell als Engine des Boards auszuführen, mit Anmeldung wie bei den anderen, ist ein eigener Schritt, weil
 Rockchips Server keine hat.
 

@@ -1886,6 +1886,16 @@ es zu sagen. Lies ein solches Board also neu aus.
 Mali-GPUs werden auch in den `soc`-Knoten des Device Tree gefunden, wo manche Hersteller sie ablegen, und `SUPPORTS_MX3`
 richtet sich nach den eigenen Kennungen von MemryX (PCI `1fe9`, USB `38e0`).
 
+### 11.11 Die Versionen von Rockchips Laufzeiten (Probe 3.6.0)
+
+Auf einem Board mit Rockchip-NPU schreibt die Probe 3.6.0 (`PROBE_TOOL_VERSION=3.6.0`) `RKLLM_RUNTIME_VERSION` und
+`RKNN_RUNTIME_VERSION`. Sie liest sie aus dem Text in der ersten `librkllmrt.so` und `librknnrt.so` der Ordner, die der
+Loader durchsucht, und lädt die Bibliothek nie. Eine Bibliothek, die keine Version nennt (`librkllmrt` 1.0), fehlt mit
+`not_determined:RKLLM_RUNTIME_VERSION`; eine Bibliothek in einem anderen Ordner, zum Beispiel in einem Programm, wird
+nicht gefunden. Ältere Proben schrieben die zwei Schlüssel nie: Lies ein solches Board neu aus. Die Prüfung vor dem
+Build und das [Deployment](Features_DE.md#übertragen-auf-das-board-deployment)
+nutzen sie.
+
 ## 12. Bausteine für das Bündel
 
 Das Board-Bündel (Deploy-Weg 3, [Funktionen](Features_DE.md#das-board-bündel)) entsteht aus Bausteinen. Ein Baustein

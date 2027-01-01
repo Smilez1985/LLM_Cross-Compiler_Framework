@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Finding a stored device (by its ID, its label or its address) and its SSH address."""
 
+from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 from orchestrator.remote.address import Endpoint
-from orchestrator.runtime.profile import DEVICE_ID, ProfileStore
+from orchestrator.runtime.profile import DEVICE_ID, HardwareProfile, ProfileError, ProfileStore
 from orchestrator.utils.next_steps import WithSteps
 
 
@@ -32,6 +33,17 @@ def resolve_device(store: ProfileStore, text: str) -> str:
     if not matches:
         raise DeviceNotFound(f"no stored device is called {text[:64]!r} (llm-cli device list shows them)")
     raise DeviceNotFound(f"{text[:64]!r} names {len(matches)} devices; use the device ID")
+
+
+def stored_profile(state_dir: Path, host: str, port: int = 22) -> Optional[HardwareProfile]:
+    """The stored probe of the board at this address (`host` may also be its label or device ID), None for a board the
+    store does not know or whose probe cannot be read: what a check before a deploy knows without contacting it."""
+    from orchestrator.runtime.remote_probe import store_address
+    try:
+        store = ProfileStore(Path(state_dir))
+        return store.load_device(resolve_device(store, store_address(host, port)))
+    except (DeviceNotFound, ProfileError, ValueError, OSError):
+        return None
 
 
 def split_address(address: Optional[str]) -> Tuple[str, int]:

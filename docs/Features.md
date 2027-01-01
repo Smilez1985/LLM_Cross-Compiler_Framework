@@ -617,7 +617,15 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   same package again copies nothing), and the temporary folder is removed. For GGUF it prints how to start the model with the start script of the
   [self-built runtime](#runtime-on-the-board-self-built-llamacpp) when that is installed on the board (on
   127.0.0.1 with the board's key), otherwise how to deploy it; it never points to a `llama-server` found on the
-  board's `PATH`. For RKLLM it names the RKLLM runtime.
+  board's `PATH`. For RKLLM it names the RKLLM runtime the model needs.
+- **RKLLM models and the board's runtime:** a `.rkllm` model runs only with a runtime (`librkllmrt.so`) of its own
+  major version, 1.x or 2.x. The framework reads the version from the file, for your own builds and for files of
+  others, and compares it with the board's last hardware probe. When they differ, it refuses the model before anything
+  is packaged or uploaded and names both versions; probe the board again after you installed another runtime.
+  `deploy.sh` looks at the board's libraries once more and stops before it installs the model when only the other
+  version is there. `RKLLM_RUNTIME=/folder/librkllmrt.so sh deploy.sh` names a runtime in another folder. A runtime that
+  was not found or names no version (1.0) is only a note, because programs such as RKLLama bring their own. The
+  framework does not deliver the runtime yet.
 - **Docker mode** (`--docker`, GUI option): also packs container images and starts them on the board. This mode
   is experimental and not verified in this version. An image goes into a package only when it is pinned by its
   digest (`image_inference_runtime: name@sha256:...`) or was built on this computer (it exists here and was never

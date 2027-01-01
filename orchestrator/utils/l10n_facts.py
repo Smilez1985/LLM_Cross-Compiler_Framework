@@ -112,6 +112,7 @@ TEXTS = {
         "blocker.file_outside_folders": "The file is outside the folders you shared.",
         "blocker.file_changed": "The file changed in the meantime.",
         "blocker.snapshot_no_room": "The backup of the knowledge base taken first does not fit on the disk.",
+        "blocker.runtime_other_line": "The board has the other version of the RKLLM runtime.",
         "blocker.gui_not_open": "The framework window is not open.",
         # --- what the person can do ---
         "action.free_disk": "Free disk space (old builds, the model cache, the trash), or choose a smaller model.",
@@ -133,6 +134,8 @@ TEXTS = {
         "action.remove_target": "Remove the hardware module in the Community Hub.",
         "action.pin_image": "Give the program image with its exact version in "
                             "{path:act_tools_module_wizard}, or package without images.",
+        "action.fit_runtime": "Build the model with the toolkit of the board's RKLLM runtime, or install the matching "
+                              "runtime on the board and probe it again.",
         "action.hf_access": "Sign in to Hugging Face and accept the model's conditions on huggingface.co, then save "
                             "your sign-in in the framework.",
         "action.update_index": "Update the community list in the Community Hub.",
@@ -306,6 +309,7 @@ TEXTS = {
         "blocker.file_changed": "Die Datei hat sich inzwischen geändert.",
         "blocker.snapshot_no_room": "Die Sicherung der Wissensbasis, die zuerst angelegt wird, passt nicht auf die "
                                     "Festplatte.",
+        "blocker.runtime_other_line": "Auf dem Board ist die andere Version der RKLLM-Laufzeit.",
         "blocker.gui_not_open": "Das Framework-Fenster ist nicht offen.",
         # --- was die Person tun kann ---
         "action.free_disk": "Speicherplatz freigeben (alte Builds, den Modell-Cache, den Papierkorb) oder ein "
@@ -330,6 +334,8 @@ TEXTS = {
         "action.remove_target": "Das Hardware-Modul im Community-Hub entfernen.",
         "action.pin_image": "Das Programm-Image mit seiner genauen Version unter "
                             "{path:act_tools_module_wizard} angeben oder ohne Images verpacken.",
+        "action.fit_runtime": "Das Modell mit dem Toolkit der RKLLM-Laufzeit des Boards bauen oder die passende "
+                              "Laufzeit auf dem Board installieren und es noch einmal mit der Probe prüfen.",
         "action.hf_access": "Bei Hugging Face anmelden und die Bedingungen des Modells auf huggingface.co "
                             "akzeptieren, dann die Anmeldung im Framework speichern.",
         "action.update_index": "Die Community-Liste im Community-Hub aktualisieren.",

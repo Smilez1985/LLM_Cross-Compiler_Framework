@@ -6508,7 +6508,20 @@ Settled while the build was made, under the same mandate:
   a folder of its own. With 2.x a context length given for the build is not passed on, and the log says so.
 - Not seen yet: a conversion with 2.0.0, and a 2.x model on a board.
 
-In this order: the build (done), the recognition and checks, then the runtimes on the board. Running a `.rkllm` model
+Settled while the recognition and the checks were built, under the same mandate:
+
+- Both hardware probes read the versions of `librkllmrt.so` and `librknnrt.so` from the text in the library, in the
+  folders a board's loader searches, and never load it. The two keys had been in the schema without any probe writing
+  them, so the check before a build never had a runtime to compare. Probe version 3.6.0.
+- A model is refused only when both lines are known and differ. An unknown number, a library that names no version
+  (1.0) and no library at all are notes, because programs such as RKLLama bring a library of their own.
+- The refusal comes from the board's stored probe before anything is packaged or uploaded, for the person, for a
+  finished package and for an AI before its question. `deploy.sh` looks again on the board, since a probe may be old
+  and a package may travel without the framework; there one fitting library is enough, and `RKLLM_RUNTIME` names one
+  in another folder. A package with Docker images is not checked: the container's own runtime counts.
+- A file that ends in `.rkllm` without the head of an RKLLM model is not packaged.
+
+In this order: the build (done), the recognition and checks (done), then the runtimes on the board. Running a `.rkllm` model
 as an engine of the board, with sign-in like the others, is a step of its own, because Rockchip's server has none.
 
 Now in: [Targets, hardware and templates](#targets-hardware-and-templates)
