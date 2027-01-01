@@ -35,7 +35,7 @@ set -u
 LC_ALL=C
 export LC_ALL
 
-PROBE_VERSION=3.4.0
+PROBE_VERSION=3.5.0
 OUTPUT_FILE=target_hardware_config.txt
 INSTALL_TOOLS=0
 TOOLCHAIN=1
@@ -170,7 +170,7 @@ P_SOC_VENDOR='^[a-z0-9][a-z0-9-]{0,31}$'
 P_CUDA='^[0-9]{1,2}\.[0-9]{1,3}$'
 P_TOOLCHAIN='^(gcc|clang|appleclang|msvc|icx)-[0-9]{1,4}(\.[0-9]{1,6}){0,3}$'
 P_INT='^(0|[1-9][0-9]{0,11})$'
-P_NPU_DEVICE='^/dev/(rknpu|dri/(renderD|card)[0-9]{1,3}|accel/accel[0-9]{1,3}|hailo[0-9]{1,3}|h1x(-[0-9]{1,3})?|apex_[0-9]{1,3})$'
+P_NPU_DEVICE='^/dev/(rknpu|dri/(renderD|card)[0-9]{1,3}|accel/accel[0-9]{1,3}|hailo[0-9]{1,3}|h1x(-[0-9]{1,3})?|apex_[0-9]{1,3}|aipu)$'
 # PCI device ids of AMD APU graphics (amdgpu_drv.c): their "VRAM" is a carve-out of the system RAM.
 AMD_APU_IDS="0x15dd 0x15d8 0x1636 0x1638 0x164c 0x15e7 0x163f 0x1435 0x1681 0x1506 0x164e 0x13c0 0x15bf 0x15c8"
 AMD_APU_IDS="$AMD_APU_IDS 0x150e 0x1114 0x1586"
@@ -918,6 +918,60 @@ esac
 BOARD=$(dt_prop model ' ')
 [ -n "$BOARD" ] && put_text BOARD_MODEL "$BOARD" quiet
 
+# An ARM board whose firmware starts Linux with ACPI has no device tree (or an empty one): the SoC is told by the
+# hardware ids of its ACPI devices, which are listed with or without a driver, the board by SMBIOS. Of SMBIOS only
+# product names are read, never a serial number or a UUID.
+acpi_soc() {  # ACPI hardware id -> SoC as the device tree names it
+    case "$1" in
+        CIXH4000) echo cix,sky1 ;;
+        CIXH5000) echo cix,sky1 ;;
+    esac
+}
+acpi_present() {  # HARDWARE_ID: the firmware lists such a device, and it is there (bit 0 of its status)
+    for dev in "$(f /sys/bus/acpi/devices)/$1":*; do
+        [ -e "$dev" ] || continue
+        state=$(trim "$(rdp "$dev/status")")
+        case "$state" in ''|*[13579]) return 0 ;; esac
+    done
+    return 1
+}
+if [ "$OS" = linux ] && [ "$ARCH" = arm64 ]; then
+    if [ -z "$LAST" ]; then
+        for id in CIXH4000 CIXH5000; do
+            if acpi_present "$id"; then
+                LAST=$(acpi_soc "$id")
+                put SOC_VENDOR "${LAST%%,*}"
+                put SOC_MODEL "${LAST#*,}"
+                break
+            fi
+        done
+        [ -n "$LAST" ] || warn "not_determined:SOC_MODEL"
+    fi
+    if [ -z "$BOARD" ]; then
+        for name in board_name product_name; do
+            BOARD=$(clean_text "$(rd "/sys/class/dmi/id/$name")")
+            case "$(lower "$BOARD")" in
+                ''|none|unknown|"default string"|"not specified"|"not applicable"|"to be filled by"*) continue ;;
+            esac
+            put_text BOARD_MODEL "$BOARD" quiet
+            break
+        done
+    fi
+fi
+dt_nodes() {  # the compatible files of the device tree's top level and of its soc nodes, one per line
+    [ -n "$DT_BASE" ] || return 0
+    for node in "$(f "$DT_BASE")"/*/compatible "$(f "$DT_BASE")"/soc*/*/compatible; do
+        [ -f "$node" ] && printf '%s\n' "$node"
+    done
+}
+dt_entry() {  # COMPATIBLE_FILE PREFIX: the node's first entry with the prefix, when the node is enabled
+    entry=$(tr '\000' '\n' < "$1" | tr 'A-Z' 'a-z' | sed 's/^[ 	]*//; s/[ 	]*$//' | grep "^$2" | head -n1)
+    [ -n "$entry" ] || return 0
+    status=okay
+    [ -f "${1%/compatible}/status" ] && status=$(tr -d '\000\n ' < "${1%/compatible}/status")
+    case "$status" in okay|ok) printf '%s' "$entry" ;; esac
+}
+
 # NVIDIA Jetson (decision O-PREP; read only when NVIDIA's files are there): the L4T release of /etc/nv_tegra_release
 # ("# R35 (release), REVISION: 4.1, ..." -> 35.4.1) and the JetPack version of the installed package nvidia-jetpack.
 if [ "$OS" = linux ] && [ "$ARCH" = arm64 ]; then
@@ -960,6 +1014,7 @@ for dev in "$(f /sys/bus/usb/devices)"/*; do
     product=$(hexid "$(rdp "$dev/idProduct")" 4) || continue
     USB_IDS="$USB_IDS $vendor:$product"
 done
+usb_vendor_seen() { case "$USB_IDS " in *" $1:"*) return 0 ;; esac; return 1; }
 pci_vendor_seen() { case "$PCI_IDS " in *" $1:"*) return 0 ;; esac; return 1; }
 id_seen() { case "$2 " in *" $1 "*) return 0 ;; esac; return 1; }
 
@@ -999,6 +1054,23 @@ if [ -n "$RKNODE" ]; then
         DRV=""
     done
     if [ -n "$DRV" ]; then put RKNPU_DRIVER_VERSION "$DRV"; else warn "needs_root:RKNPU_DRIVER_VERSION"; fi
+fi
+# The NPU of the CIX P1 (Arm China Zhouyi Z3): the firmware's ACPI device or the device tree's node says that it is
+# there, its driver makes /dev/aipu. Some distributions keep the driver from loading: the NPU is named all the same.
+CIX_NPU=0
+if [ -z "$RKNODE" ] && [ "$(getv SOC_VENDOR)" = cix ]; then
+    if exists /dev/aipu || acpi_present CIXH4000; then CIX_NPU=1
+    else
+        OLDIFS=$IFS; IFS=$NL
+        for node in $(dt_nodes); do
+            if [ -n "$(dt_entry "$node" 'armchina,zhouyi')" ]; then CIX_NPU=1; break; fi
+        done
+        IFS=$OLDIFS
+    fi
+fi
+if [ "$CIX_NPU" = 1 ]; then
+    NPU_VENDOR=cix NPU_MODEL=zhouyi-z3
+    if exists /dev/aipu; then NPU_DEVICE=/dev/aipu; else warn "no_driver:NPU_DEVICE"; fi
 fi
 APEX_NODE="" INTEL_NODE=""
 for n in "$(f /dev)"/apex_[0-9]*; do [ -e "$n" ] && { APEX_NODE=/dev/${n##*/}; break; }; done
@@ -1288,7 +1360,7 @@ describe() {  # VENDOR MODEL DEVICE: the first NPU found is described
 }
 if [ "$H_PRESENT" = 1 ]; then HAILO=ON; describe hailo "$H_MODEL" "$H_NODE"; fi
 if pci_vendor_seen 0x1f4b; then METIS=ON; describe axelera "" ""; fi
-if pci_vendor_seen 0x1d6b; then MX3=ON; describe memryx "" ""; fi
+if pci_vendor_seen 0x1fe9 || usb_vendor_seen 0x38e0; then MX3=ON; describe memryx "" ""; fi
 if id_seen 0x1ac1:0x089a "$PCI_IDS" || id_seen 0x1a6e:0x089a "$USB_IDS" || id_seen 0x18d1:0x9302 "$USB_IDS" \
         || [ -n "$APEX_NODE" ]; then
     CORAL=ON; describe google "" "$APEX_NODE"
@@ -1546,23 +1618,25 @@ if [ -n "$NV_GPUS" ]; then
     [ -n "$FS_GPUS" ] && FS_GPUS="$FS_GPUS$NL"
 fi
 
-# Mali GPUs of the device tree: top-level nodes whose compatible names arm,mali-*, status okay.
-if [ -n "$DT_BASE" ]; then
-    for node in "$(f "$DT_BASE")"/*/compatible; do
-        [ -f "$node" ] || continue
-        mali=$(tr '\000' '\n' < "$node" | tr 'A-Z' 'a-z' | sed 's/^[ 	]*//; s/[ 	]*$//' | grep '^arm,mali-' | head -n1)
-        [ -n "$mali" ] || continue
-        status=okay
-        [ -f "${node%/compatible}/status" ] && status=$(tr -d '\000\n ' < "${node%/compatible}/status")
-        case "$status" in okay|ok) ;; *) continue ;; esac
-        kind=${mali#arm,mali-}
-        case "$kind" in
-            bifrost|valhall|valhall-csf|midgard|utgard) name="Mali ($kind)" ;;
-            *) name="Mali-$(printf '%s' "$kind" | tr 'a-z' 'A-Z')" ;;
-        esac
-        FS_GPUS="$FS_GPUS$(gpu_line arm "$(clean_text "$name")" "" OFF ON "" "" "" "" "" device-tree)$NL"
-    done
+# Mali GPUs of the device tree: nodes of its top level and of its soc nodes whose compatible names arm,mali-*, status
+# okay. Without one (a start with ACPI), the GPU that the firmware's ACPI devices name.
+MALI=""
+OLDIFS=$IFS; IFS=$NL
+for node in $(dt_nodes); do
+    mali=$(dt_entry "$node" 'arm,mali-')
+    [ -n "$mali" ] || continue
+    kind=${mali#arm,mali-}
+    case "$kind" in
+        bifrost|valhall|valhall-csf|midgard|utgard) name="Mali ($kind)" ;;
+        *) name="Mali-$(printf '%s' "$kind" | tr 'a-z' 'A-Z')" ;;
+    esac
+    MALI="$MALI$(gpu_line arm "$(clean_text "$name")" "" OFF ON "" "" "" "" "" device-tree)$NL"
+done
+IFS=$OLDIFS
+if [ -z "$MALI" ] && [ "$OS" = linux ] && [ "$ARCH" = arm64 ] && acpi_present CIXH5000; then
+    MALI="$(gpu_line arm "Mali-G720-Immortalis" "" OFF ON "" "" "" "" "" acpi)$NL"
 fi
+FS_GPUS="$FS_GPUS$MALI"
 
 VK_OTHERS=$VK_GPUS
 [ -n "$NV_GPUS" ] && VK_OTHERS=$(printf '%s' "$VK_GPUS" | awk -F"$SEP" '$1 != "nvidia"')

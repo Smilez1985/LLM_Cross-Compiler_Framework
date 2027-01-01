@@ -1866,6 +1866,22 @@ Probe 3.4.0 (`PROBE_TOOL_VERSION=3.4.0`) bringt die Gruppe `pairing`, geschriebe
 
 Eine Datei einer älteren Probe hat diese Schlüssel nicht und bleibt lesbar (`PairingResult.from_profile` gibt `None`). Im Code: `orchestrator/remote/pairing.py` `PairingResult` prüft den Block, `complete_pairing` schließt ihn ab.
 
+### 11.10 ARM-Boards ohne Device Tree (Probe 3.5.0)
+
+Ein ARM-Board, dessen Firmware Linux mit ACPI startet (zum Beispiel die CIX-P1-Boards), hat keinen Device Tree. Die
+Probe 3.5.0 (`PROBE_TOOL_VERSION=3.5.0`) liest dieselben Schlüssel dann anderswo; eine ältere Probe ließ sie weg, ohne
+es zu sagen. Lies ein solches Board also neu aus.
+
+| Schlüssel | Ohne Device Tree |
+|---|---|
+| `SOC_VENDOR`, `SOC_MODEL` | die vorhandenen ACPI-Geräte in `/sys/bus/acpi/devices`, verglichen mit der Tabelle `acpi_socs` des Schemas (`CIXH4000` und `CIXH5000`: `cix`, `sky1`, der Wert, den der Device Tree gibt). Kein Gerät der Tabelle: weggelassen mit der Warnung `not_determined:SOC_MODEL` |
+| `BOARD_MODEL` | SMBIOS: `/sys/class/dmi/id/board_name`, sonst `product_name`; Platzhalter wie `Default string` zählen nicht, Seriennummern und UUIDs werden nie gelesen |
+| `GPU<N>_*` | die Mali-GPU des CIX P1 über ihr ACPI-Gerät, `GPU<N>_SOURCE=acpi` |
+| `NPU_VENDOR`, `NPU_MODEL`, `NPU_DEVICE` | die NPU des CIX P1 (`cix`, `zhouyi-z3`, `/dev/aipu`), auch mit Device Tree. Ohne ihren Treiber bleiben Hersteller und Modell, `NPU_DEVICE` fehlt, und in `PROBE_WARNINGS` steht `no_driver:NPU_DEVICE` |
+
+Mali-GPUs werden auch in den `soc`-Knoten des Device Tree gefunden, wo manche Hersteller sie ablegen, und `SUPPORTS_MX3`
+richtet sich nach den eigenen Kennungen von MemryX (PCI `1fe9`, USB `38e0`).
+
 ## 12. Bausteine für das Bündel
 
 Das Board-Bündel (Deploy-Weg 3, [Funktionen](Features_DE.md#das-board-bündel)) entsteht aus Bausteinen. Ein Baustein

@@ -44,6 +44,7 @@ CPU_FEATURE_GROUPS = ("x86", "arm", "riscv", "loongarch", "power", "s390x")
 POSIX_ONLY = pytest.mark.skipif(os.name != "posix", reason="the shell probe and sysroots are POSIX")
 GIB = 1024 ** 3
 MADE_UP_SERIAL = "c0ffee00deadbeef"
+MADE_UP_SERIAL = "MADE-UP-" + "SERIAL-0042"
 MADE_UP_HOST = "probe-fixture-host"
 
 # Tools the .sh needs; the test PATH holds links to them and to fake vendor tools only.
@@ -192,6 +193,39 @@ def make_sysroot(base: Path, kind: str) -> Path:
             write(root, f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq", clock + "\n")
         write(root, "/proc/device-tree/compatible", f"{compatible}\0brcm,{soc}\0".encode())
         write(root, "/proc/device-tree/model", model.encode() + b"\0")
+    elif kind in ("cix-acpi", "cix-acpi-driver", "cix-dt"):
+        # An Orange Pi 6 Plus (CIX P1: 8x Cortex-A720, 4x Cortex-A520) on Armbian with Debian 13. It starts through UEFI
+        # with ACPI, so Linux has no device tree: as the image comes (the NPU's driver is kept from loading) and with
+        # the driver. "cix-dt" is the same board started with mainline's device tree, whose GPU and NPU lie below soc@0.
+        write(root, "/proc/cpuinfo", (FIXTURES / "cpuinfo_cix_p1.txt").read_text())
+        write(root, "/etc/os-release", 'PRETTY_NAME="Armbian 26.8.14 trixie"\nID=debian\nVERSION_ID="13"\n'
+                                       'VERSION_CODENAME=trixie\n')
+        write(root, "/etc/armbian-release", "BOARD=cix-acpi\n")
+        write(root, "/proc/sys/kernel/osrelease", "6.18.44-current-arm64\n")
+        write(root, "/proc/sys/kernel/arch", "aarch64\n")
+        write(root, "/proc/meminfo", meminfo(32586752, 30000000, 0))
+        (root / "run/systemd/system").mkdir(parents=True)
+        write(root, "/lib/aarch64-linux-gnu/libc.so.6", b"")
+        for cpu, clock in enumerate([2600] * 2 + [1800] * 4 + [2300] * 2 + [2200] * 2 + [2500] * 2):
+            write(root, f"/sys/devices/system/cpu/cpu{cpu}/cpufreq/cpuinfo_max_freq", f"{clock}000\n")
+        if kind == "cix-dt":
+            tree = "/proc/device-tree"
+            write(root, f"{tree}/compatible", b"xunlong,orangepi-6-plus\0cix,sky1\0")
+            write(root, f"{tree}/model", b"Xunlong Orange Pi 6 Plus\0")
+            write(root, f"{tree}/soc@0/compatible", b"simple-bus\0")
+            write(root, f"{tree}/soc@0/gpu@15010000/compatible", b"arm,mali-valhall\0")
+            write(root, f"{tree}/soc@0/gpu@15010000/status", b"okay\0")
+            write(root, f"{tree}/soc@0/aipu@14260000/compatible", b"armchina,zhouyi\0")
+        else:
+            write(root, "/proc/device-tree/chosen/bootargs", b"root=UUID=x\0")  # what the EFI start leaves there
+            for device in ("CIXH4000:00", "CIXH5000:00"):
+                write(root, f"/sys/bus/acpi/devices/{device}/status", "15\n")
+            write(root, "/sys/class/dmi/id/board_name", "OrangePi 6 Plus\n")
+            write(root, "/sys/class/dmi/id/product_name", "Default string\n")
+            write(root, "/sys/class/dmi/id/board_serial", MADE_UP_SERIAL + "\n")
+            write(root, "/sys/class/dmi/id/product_uuid", MADE_UP_SERIAL + "\n")
+        if kind != "cix-acpi":
+            write(root, "/dev/aipu", b"")
     else:
         raise ValueError(kind)
     return root
@@ -339,6 +373,28 @@ class TestFixtureMachines:
                   "GPU0_GFX_TARGET": "gfx1103", "GPU0_SOURCE": "kfd", "VULKAN": "OFF", "SUPPORTS_CUDA": "OFF"}
         assert {k: profile.get(k) for k in expect} == expect
         assert "OS_VARIANT_ID" not in profile
+
+    @pytest.mark.parametrize("kind, source, gpu, board", [
+        ("cix-acpi", "acpi", "Mali-G720-Immortalis", "OrangePi 6 Plus"),
+        ("cix-acpi-driver", "acpi", "Mali-G720-Immortalis", "OrangePi 6 Plus"),
+        ("cix-dt", "device-tree", "Mali (valhall)", "Xunlong Orange Pi 6 Plus")])
+    def test_orange_pi_6_plus_with_and_without_a_device_tree(self, tmp_path, kind, source, gpu, board):
+        text = probe.render_text(py_probe(make_sysroot(tmp_path, kind)))
+        profile = parse_profile(text)
+        expect = {"OS_ID": "debian", "OS_VARIANT_ID": "armbian", "ARCH": "arm64", "SOC_VENDOR": "cix",
+                  "SOC_MODEL": "sky1", "BOARD_MODEL": board, "CPU_MODEL": "Cortex-A720+Cortex-A520",
+                  "CPU_CLUSTERS": "0-1:0x41:0xd81:2600,2-5:0x41:0xd80:1800,6-7:0x41:0xd81:2300,8-9:0x41:0xd81:2200,"
+                                  "10-11:0x41:0xd81:2500",
+                  "SUPPORTS_SVE2": "ON", "SUPPORTS_I8MM": "ON", "SUPPORTS_SME": "OFF", "NPU_VENDOR": "cix",
+                  "NPU_MODEL": "zhouyi-z3", "SUPPORTS_RKNN": "OFF", "GPU_COUNT": "1", "GPU0_VENDOR": "arm",
+                  "GPU0_NAME": gpu, "GPU0_UNIFIED": "ON", "GPU0_SOURCE": source, "VULKAN": "OFF"}
+        assert {k: profile.get(k) for k in expect} == expect
+        assert profile.soc_model_known and "not_determined:SOC_MODEL" not in profile.warnings
+        assert MADE_UP_SERIAL not in text
+        # Without its driver the NPU is named all the same, and the profile says what is missing.
+        driver = kind != "cix-acpi"
+        assert profile.get("NPU_DEVICE") == ("/dev/aipu" if driver else None)
+        assert ("no_driver:NPU_DEVICE" in profile.warnings) is not driver
 
     def test_rk3566_on_dietpi(self, tmp_path):
         profile = parse_profile(probe.render_text(py_probe(make_sysroot(tmp_path, "rk3566"))))
@@ -495,7 +551,8 @@ class TestShellEquivalence:
     @pytest.mark.parametrize("shell", available_shells())
     @pytest.mark.parametrize("kind, fake_tools", [("intel", False), ("intel", True), ("amd", False),
                                                   ("rk3566", False), ("rk3588", False), ("rpi4", False),
-                                                  ("rpi5", False), ("rpizero2w", False)])
+                                                  ("rpi5", False), ("rpizero2w", False), ("cix-acpi", False),
+                                                  ("cix-acpi-driver", False), ("cix-dt", False)])
     def test_sh_and_py_agree(self, tmp_path, shell, kind, fake_tools):
         root = make_sysroot(tmp_path, kind)
         bindir = tool_dir(tmp_path, fake_gpu_tools=fake_tools)
@@ -522,6 +579,41 @@ class TestShellEquivalence:
         for text in (sh_text, py_text):
             profile = parse_profile(text)
             assert not profile.is_on("VULKAN") and profile.get("VULKAN_DEVICES") == "0" and profile.gpus()
+
+    @pytest.mark.parametrize("shell", available_shells())
+    @pytest.mark.parametrize("name, product, board", [
+        ("Default string", "A Board 2\x1b[31m", "A Board 2 [31m"), ("To Be Filled By O.E.M.", "Not Specified", None),
+        ("", "  ", None), ("Name", "Product", "Name")])
+    def test_an_arm_board_without_a_device_tree_that_nobody_knows(self, tmp_path, shell, name, product, board):
+        # No ACPI device of a known SoC (one is listed but not there: status 0): the SoC is left out and said so.
+        root = make_sysroot(tmp_path, "cix-acpi")
+        shutil.rmtree(root / "sys/bus/acpi/devices/CIXH5000:00")
+        write(root, "/sys/bus/acpi/devices/CIXH4000:00/status", "0\n")
+        write(root, "/sys/class/dmi/id/board_name", name + "\n")
+        write(root, "/sys/class/dmi/id/product_name", product + "\n")
+        bindir = tool_dir(tmp_path)
+        sh_text = run_emitter(shell.split() + [str(PROBE_SH)], root, bindir, tmp_path)
+        py_text = run_emitter([sys.executable, "-I", str(PROBE_PY)], root, bindir, tmp_path)
+        assert comparable(sh_text) == comparable(py_text)
+        profile = parse_profile(sh_text)
+        assert profile.get("BOARD_MODEL") == board and profile.get("GPU_COUNT") == "0"
+        assert "not_determined:SOC_MODEL" in profile.warnings
+        assert not {"SOC_VENDOR", "SOC_MODEL", "NPU_VENDOR"} & set(profile.values)
+
+    @pytest.mark.parametrize("shell", available_shells())
+    @pytest.mark.parametrize("bus", ["pci", "usb"])
+    def test_a_memryx_mx3_is_known_by_its_own_ids(self, tmp_path, shell, bus):
+        root = make_sysroot(tmp_path, "intel")
+        if bus == "pci":
+            pci_device(root, "0000:01:00.0", "0x1fe9", "0x0100", "0x120000")
+        else:
+            usb_device(root, "1-3", "38e0", "0001")
+        bindir = tool_dir(tmp_path)
+        sh_text = run_emitter(shell.split() + [str(PROBE_SH)], root, bindir, tmp_path)
+        py_text = run_emitter([sys.executable, "-I", str(PROBE_PY)], root, bindir, tmp_path)
+        assert comparable(sh_text) == comparable(py_text)
+        profile = parse_profile(sh_text)
+        assert profile.is_on("SUPPORTS_MX3") and profile.get("NPU_VENDOR") == "memryx"
 
     @pytest.mark.parametrize("shell", available_shells())
     def test_untrusted_values_are_handled_the_same(self, tmp_path, shell):
@@ -671,6 +763,7 @@ class TestKeyTable:
         assert probe.PCI_VENDORS == t["pci_vendors"]
         assert probe.SMBIOS_MEMORY_TYPES == t["smbios_memory_types"]
         assert probe.USB_ROCKCHIP_PIDS == t["usb_rockchip_pids"]
+        assert probe.ACPI_SOCS == t["acpi_socs"]
         assert set(probe.X86_VENDORS.values()) | set(probe.ARM_IMPLEMENTERS.values()) <= set(
             SCHEMA.keys["CPU_VENDOR"].values)
 

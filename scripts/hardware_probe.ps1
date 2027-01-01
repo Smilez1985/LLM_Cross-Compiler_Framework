@@ -37,7 +37,7 @@ param(
     [switch]$NoPair
 )
 
-$ProbeVersion = '3.4.0'
+$ProbeVersion = '3.5.0'
 if ($OutputFile -eq '') { [Console]::Error.WriteLine('Usage: hardware_probe.ps1 [-OutputFile FILE|-] [-Elevate] [-NoToolchain] [-NoPair]'); Exit 2 }
 if ($OutputFile -ne '-') {
     # Absolute, because an elevated restart starts in another folder.
@@ -548,7 +548,7 @@ if ($hailoArch) { $hailoModel = 'hailo-' + $hailoArch.Substring(5) }
 $pciVendors = @($ids | Where-Object { $_ -like 'pci:*' } | ForEach-Object { $_.Split(':')[1] })
 $hailo = $hailoPresent
 $metis = $pciVendors -contains '1f4b'
-$mx3 = $pciVendors -contains '1d6b'
+$mx3 = ($pciVendors -contains '1fe9') -or (@($ids | Where-Object { $_ -like 'usb:38e0:*' }).Count -gt 0)
 $coral = ($ids -contains 'pci:1ac1:089a') -or ($ids -contains 'usb:1a6e:089a') -or ($ids -contains 'usb:18d1:9302')
 $npuVendor = $null; $npuModel = $null
 if ($hailo) { $npuVendor = 'hailo'; $npuModel = $hailoModel }

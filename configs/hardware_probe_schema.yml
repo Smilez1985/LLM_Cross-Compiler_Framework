@@ -210,8 +210,13 @@ tables:
     "0x1010": imagination
     "0x14e4": broadcom
   # SOC_MODEL values the framework takes decisions on; any other value that matches the pattern is display only.
-  soc_models_known: [bcm2711, bcm2712, bcm2837, sm1, sun50i-h616, sun50i-h618, rk3399, rk3528, rk3562, rk3566,
-                     rk3568, rk3576, rk3588, rk3588s]
+  soc_models_known: [bcm2711, bcm2712, bcm2837, sky1, sm1, sun50i-h616, sun50i-h618, rk3399, rk3528, rk3562,
+                     rk3566, rk3568, rk3576, rk3588, rk3588s]
+  # ACPI hardware id -> SoC as the device tree names it: an ARM board whose firmware starts Linux with ACPI has no
+  # device tree. CIXH4000 is the NPU and CIXH5000 the GPU of the CIX P1 ("Sky1"; the ids its Linux drivers match on).
+  acpi_socs:
+    CIXH4000: "cix,sky1"
+    CIXH5000: "cix,sky1"
   # SMBIOS memory type (Windows Win32_PhysicalMemory.SMBIOSMemoryType, dmidecode) -> RAM_TYPE
   smbios_memory_types:
     24: DDR3
@@ -343,6 +348,7 @@ tables:
   warning_codes:
     not_determined: the key could not be read on this machine and was left out
     needs_root: the value is readable only with root or administrator rights and was left out
+    no_driver: the hardware is there, but no driver of this system serves it
     unknown_arm_part: an ARM core is not in tables.arm_parts; CPU_MODEL names it by implementer and part
     emulated: the probe ran under emulation; ARCH is the native architecture
     converted_from_schema_1: written by the framework from a schema 1 file (today's .sh/.ps1 output)
@@ -1651,7 +1657,9 @@ keys:
     perf: none
     platforms: [linux, android]
     sources:
-      linux: "vendor part of the last entry of /proc/device-tree/compatible (rockchip,rk3566 -> rockchip)"
+      linux: >-
+        vendor part of the last entry of /proc/device-tree/compatible (rockchip,rk3566 -> rockchip); an arm64 board
+        without one (a start with ACPI): tables.acpi_socs, by the devices of /sys/bus/acpi/devices that are there
     normalise: "lower case"
     consumers: [match, gui]
   SOC_MODEL:
@@ -1664,7 +1672,9 @@ keys:
     perf: key
     platforms: [linux, android]
     sources:
-      linux: "model part of the last entry of /proc/device-tree/compatible (rockchip,rk3566 -> rk3566)"
+      linux: >-
+        model part of the last entry of /proc/device-tree/compatible (rockchip,rk3566 -> rk3566); an arm64 board
+        without one (a start with ACPI): tables.acpi_socs, as SOC_VENDOR; neither: not_determined:SOC_MODEL
     normalise: "lower case; values outside tables.soc_models_known are display only"
     consumers: [match, recipe, preflight, deploy, gui]
   BOARD_MODEL:
@@ -1676,7 +1686,9 @@ keys:
     perf: none
     platforms: [linux, android]
     sources:
-      linux: "/proc/device-tree/model (product name of the board; never a serial number)"
+      linux: >-
+        /proc/device-tree/model (product name of the board; never a serial number); an arm64 board without one: SMBIOS,
+        /sys/class/dmi/id/board_name, else product_name (placeholders such as "Default string" do not count)
     normalise: "trailing NUL removed, whitespace trimmed and collapsed"
     consumers: [gui, proposal]
 
@@ -1720,15 +1732,16 @@ keys:
   NPU_VENDOR:
     group: npu
     type: enum
-    values: [rockchip, hailo, axelera, memryx, google, intel, qualcomm, apple, amd, other]
+    values: [rockchip, hailo, axelera, memryx, google, intel, qualcomm, apple, amd, cix, other]
     required: false
     stability: stable
     perf: none
     platforms: [linux, windows]
     sources:
       linux: >-
-        the SoC NPU first (device node of NPU_DEVICE), then PCI/USB vendor ids in the order of the SUPPORTS_* NPU
-        keys below
+        the SoC NPU first (Rockchip: the device node of NPU_DEVICE; CIX P1: its ACPI device CIXH4000, its device-tree
+        node armchina,zhouyi* or /dev/aipu, with or without the driver), then PCI/USB vendor ids in the order of the
+        SUPPORTS_* NPU keys below
       windows: "PnP vendor ids in the same order"
     normalise: "lower case vendor name; one NPU is described (the SUPPORTS_* keys tell about the others)"
     consumers: [preflight, match, generator, gui]
@@ -1743,17 +1756,17 @@ keys:
     sources:
       linux: >-
         Rockchip NPU: SOC_MODEL; Hailo: HAILO_ARCH with a "-" after "hailo" (hailo8l -> hailo-8l, hailo10h ->
-        hailo-10h), left out without HAILO_ARCH; Intel NPU (intel_vpu driver): intel-npu; others (Axelera, MemryX,
-        Coral): left out
+        hailo-10h), left out without HAILO_ARCH; CIX P1: zhouyi-z3;
+        Intel NPU (intel_vpu driver): intel-npu; others (Axelera, MemryX, Coral): left out
       windows: "Hailo: as on Linux; Intel: intel-npu; others: left out"
-    normalise: "lower case identifier (rk3566, rk3588, hailo-8, hailo-8l, hailo-10h, intel-npu)"
+    normalise: "lower case identifier (rk3566, rk3588, hailo-8, hailo-8l, hailo-10h, zhouyi-z3, intel-npu)"
     consumers: [preflight, bench, gui]
   NPU_DEVICE:
     group: npu
     type: pattern
     # Only accelerator nodes: a deploy step may pass this value to `docker run --device`, so an untrusted profile
     # must never name a disk, memory or other device node. A new kind of NPU node is added here on purpose.
-    pattern: '^/dev/(rknpu|dri/(renderD|card)[0-9]{1,3}|accel/accel[0-9]{1,3}|hailo[0-9]{1,3}|h1x(-[0-9]{1,3})?|apex_[0-9]{1,3})$'
+    pattern: '^/dev/(rknpu|dri/(renderD|card)[0-9]{1,3}|accel/accel[0-9]{1,3}|hailo[0-9]{1,3}|h1x(-[0-9]{1,3})?|apex_[0-9]{1,3}|aipu)$'
     required: false
     stability: stable
     perf: none
@@ -1763,7 +1776,8 @@ keys:
         the node that was found: /dev/rknpu, a DRM node of the vendor rknpu driver (/dev/dri/renderD<N> or
         /dev/dri/card<N> whose device driver is "RKNPU", compared without case), /dev/accel/accel<N> (mainline
         rocket or intel_vpu driver), a Hailo node (/dev/<entry> of the first entry of the sysfs classes hailo_chardev,
-        hailo1x and hailo1x_integrated: /dev/hailo<N>, /dev/h1x-<N> or /dev/h1x; else /dev/hailo<N>), /dev/apex_<N>
+        hailo1x and hailo1x_integrated: /dev/hailo<N>, /dev/h1x-<N> or /dev/h1x; else /dev/hailo<N>),
+        /dev/apex_<N>, /dev/aipu (CIX P1; the NPU is there without the node: no_driver:NPU_DEVICE)
     normalise: "absolute path of one of the accelerator nodes in the pattern"
     consumers: [deploy, preflight]
   RKNPU_DRIVER_VERSION:
@@ -1876,7 +1890,7 @@ keys:
     perf: key
     platforms: [linux, windows]
     sources:
-      linux: "PCI/USB vendor of the MemryX MX3 (today's scripts use 0x1d6b, a generic id: unverified)"
+      linux: "PCI vendor 0x1fe9 or USB vendor 0x38e0 (MemryX; the ids its Linux driver matches on)"
       windows: "PnP device as on Linux"
     normalise: "ON/OFF"
     consumers: [preflight, generator]
@@ -2607,7 +2621,7 @@ gpu_keys:
   SOURCE:
     group: gpu
     type: enum
-    values: [nvidia-smi, sysfs, kfd, vulkaninfo, wmi, registry, system-profiler, device-tree]
+    values: [nvidia-smi, sysfs, kfd, vulkaninfo, wmi, registry, system-profiler, device-tree, acpi]
     required: false
     stability: stable
     perf: none

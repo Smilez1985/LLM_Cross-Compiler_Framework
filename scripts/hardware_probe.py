@@ -54,7 +54,7 @@ import time
 from datetime import datetime, timezone
 
 TOOL = "python"
-TOOL_VERSION = "3.4.0"
+TOOL_VERSION = "3.5.0"
 SCHEMA = "2"
 FILE_NAME = "target_hardware_config.txt"
 MAX_VALUE = 4096
@@ -178,11 +178,11 @@ KEYS = {
     "BOARD_MODEL": ("text", 128, 0, (), ()),
     "JETSON_L4T_VERSION": ("pattern", r"^\d{2}\.\d{1,2}\.\d{1,2}$", 0, ("arm64",), ("linux",)),
     "JETSON_JETPACK_VERSION": ("pattern", r"^\d{1,2}\.\d{1,2}(\.\d{1,2})?$", 0, ("arm64",), ("linux",)),
-    "NPU_VENDOR": ("enum", ("rockchip", "hailo", "axelera", "memryx", "google", "intel", "qualcomm", "apple", "amd",
-                            "other"), 0, (), ()),
+    "NPU_VENDOR": ("enum", ("rockchip", "hailo", "axelera", "memryx", "google", "intel", "qualcomm", "apple",
+                            "amd", "cix", "other"), 0, (), ()),
     "NPU_MODEL": ("pattern", _IDENT, 0, (), ()),
     "NPU_DEVICE": ("pattern", "^/dev/(rknpu|dri/(renderD|card)[0-9]{1,3}|accel/accel[0-9]{1,3}|hailo[0-9]{1,3}|"
-                              "h1x(-[0-9]{1,3})?|apex_[0-9]{1,3})$", 0, (), ()),
+                              "h1x(-[0-9]{1,3})?|apex_[0-9]{1,3}|aipu)$", 0, (), ()),
     "RKNPU_DRIVER_VERSION": ("pattern", _DOTTED, 0, (), ("linux", "android")),
     "RKLLM_RUNTIME_VERSION": ("pattern", _DOTTED, 0, (), ("linux", "android")),
     "RKNN_RUNTIME_VERSION": ("pattern", _DOTTED, 0, (), ("linux", "android")),
@@ -251,7 +251,7 @@ GPU_KEYS = {
     "COMPUTE_CAP": ("pattern", r"^\d{1,2}\.\d$", 0, ("nvidia",)),
     "GFX_TARGET": ("pattern", "^gfx[0-9a-f]{3,5}$", 0, ("amd",)),
     "SOURCE": ("enum", ("nvidia-smi", "sysfs", "kfd", "vulkaninfo", "wmi", "registry", "system-profiler",
-                        "device-tree"), 0, ()),
+                        "device-tree", "acpi"), 0, ()),
 }
 # Values that exist only on some OS values.
 OS_VALUES = {
@@ -423,7 +423,13 @@ AMD_APU_DEVICE_IDS = frozenset({
 # Intel discrete GPUs (Arc Alchemist / Pro, Flex, Battlemage) by PCI device id range; other Intel GPUs are integrated.
 INTEL_DISCRETE_RANGES = ((0x5690, 0x56FF), (0xE202, 0xE2FF))
 # NPU and accelerator ids: PCI vendor ids, (vendor, device) pairs on PCI and USB.
-PCI_HAILO, PCI_AXELERA, PCI_MEMRYX = "0x1e60", "0x1f4b", "0x1d6b"
+PCI_HAILO, PCI_AXELERA, PCI_MEMRYX = "0x1e60", "0x1f4b", "0x1fe9"
+USB_MEMRYX = "0x38e0"
+# ACPI hardware id -> SoC as the device tree names it (an ARM board that starts with ACPI has no device tree).
+ACPI_SOCS = {"CIXH4000": "cix,sky1", "CIXH5000": "cix,sky1"}
+ACPI_CIX_NPU, ACPI_CIX_GPU = "CIXH4000", "CIXH5000"
+# What firmware writes into SMBIOS when nobody filled it in.
+SMBIOS_EMPTY = ("", "none", "unknown", "default string", "not specified", "not applicable")
 CORAL_PCI = (("0x1ac1", "0x089a"),)
 CORAL_USB = (("0x1a6e", "0x089a"), ("0x18d1", "0x9302"))
 USB_ROCKCHIP_VENDOR = "0x2207"
@@ -1858,7 +1864,62 @@ class Probe:
         if model:
             self.put("BOARD_MODEL", model.replace("\0", " "), warn_invalid=False)
         if self.os == "linux" and self.arch == "arm64":
+            self._soc_without_device_tree(bool(compatible), bool((model or "").strip("\0 \t\r\n")))
             self._jetson()
+
+    def _soc_without_device_tree(self, has_soc, has_board):
+        """An ARM board whose firmware starts Linux with ACPI has no device tree (or an empty one): the SoC is told by
+        the hardware ids of its ACPI devices, which are listed with or without a driver, the board by SMBIOS. Of
+        SMBIOS only product names are read, never a serial number or a UUID."""
+        if not has_soc:
+            found = next((soc for hid, soc in ACPI_SOCS.items() if self._acpi_present(hid)), None)
+            if found:
+                vendor, _, model = found.partition(",")
+                self.put("SOC_VENDOR", vendor)
+                self.put("SOC_MODEL", model)
+            else:
+                self.warn("not_determined", "SOC_MODEL")
+        if not has_board:
+            for name in ("board_name", "product_name"):
+                board = clean_text(self.read("/sys/class/dmi/id/" + name, 4096) or "") or ""
+                if board.lower() not in SMBIOS_EMPTY and not board.lower().startswith("to be filled by"):
+                    self.put("BOARD_MODEL", board, warn_invalid=False)
+                    break
+
+    def _acpi_present(self, hardware_id):
+        """Whether the firmware lists an ACPI device with this hardware id that is there (bit 0 of its status)."""
+        devices = self.path("/sys/bus/acpi/devices")
+        for dev in sorted(glob.glob(os.path.join(glob.escape(devices), hardware_id + ":*"))):
+            state = (_read(os.path.join(dev, "status"), 64) or "").strip()
+            if not state or state[-1] in "13579":
+                return True
+        return False
+
+    def _device_tree_entries(self, prefix):
+        """The first compatible entry with `prefix` of each enabled node of the device tree's top level and of its soc
+        nodes."""
+        found = []
+        for base in self._device_tree_bases():
+            root = self.path(base)
+            if not os.path.isdir(root):
+                continue
+            top = glob.escape(root)
+            for node in (sorted(glob.glob(os.path.join(top, "*", "compatible"))) +
+                         sorted(glob.glob(os.path.join(top, "soc*", "*", "compatible")))):
+                entries = [c.strip().lower() for c in (_read(node, 4096) or "").split("\0") if c.strip()]
+                entry = next((c for c in entries if c.startswith(prefix)), None)
+                status = (_read(os.path.join(os.path.dirname(node), "status"), 64) or "okay").strip("\0 \n")
+                if entry is not None and status in ("okay", "ok"):
+                    found.append(entry)
+            break
+        return found
+
+    def _cix_npu(self):
+        """Whether this is a CIX P1 with its NPU (Arm China Zhouyi Z3): the firmware's ACPI device or the device tree's
+        node says so, whether or not the driver that makes /dev/aipu is loaded."""
+        return self.values.get("SOC_VENDOR") == "cix" and (
+            self.exists("/dev/aipu") or self._acpi_present(ACPI_CIX_NPU) or
+            bool(self._device_tree_entries("armchina,zhouyi")))
 
     def _jetson(self):
         """JETSON_L4T_VERSION and JETSON_JETPACK_VERSION, read only when NVIDIA's files are there."""
@@ -2104,6 +2165,10 @@ class Probe:
                     self.put("RKNPU_DRIVER_VERSION", version)
                 else:
                     self.warn("needs_root", "RKNPU_DRIVER_VERSION")
+            elif self._cix_npu():
+                described = ("cix", "zhouyi-z3", "/dev/aipu" if self.exists("/dev/aipu") else None)
+                if described[2] is None:
+                    self.warn("no_driver", "NPU_DEVICE")
             hailo_present, hailo_model, hailo_node = self._hailo(self._hailo_files(pci, usb))
             apex_nodes = sorted(glob.glob(os.path.join(glob.escape(self.path("/dev")), "apex_[0-9]*")))
             intel_nodes = []
@@ -2116,7 +2181,7 @@ class Probe:
             checks = (
                 ("SUPPORTS_HAILO", "hailo", hailo_present, hailo_model, hailo_node),
                 ("SUPPORTS_METIS", "axelera", PCI_AXELERA in vendors, None, None),
-                ("SUPPORTS_MX3", "memryx", PCI_MEMRYX in vendors, None, None),
+                ("SUPPORTS_MX3", "memryx", PCI_MEMRYX in vendors or USB_MEMRYX in {v for v, _p in usb}, None, None),
                 ("SUPPORTS_CORAL", "google", bool(set(pci) & set(CORAL_PCI)) or bool(set(usb) & set(CORAL_USB)) or
                  bool(apex_nodes), None, "/dev/" + os.path.basename(apex_nodes[0]) if apex_nodes else None),
                 ("SUPPORTS_INTEL_NPU", "intel", bool(intel_nodes), "intel-npu", intel_nodes[0] if intel_nodes else None),
@@ -2144,7 +2209,8 @@ class Probe:
             checks = (
                 ("SUPPORTS_HAILO", "hailo", hailo_present, hailo_model),
                 ("SUPPORTS_METIS", "axelera", PCI_AXELERA[2:] in pci_vendors, None),
-                ("SUPPORTS_MX3", "memryx", PCI_MEMRYX[2:] in pci_vendors, None),
+                ("SUPPORTS_MX3", "memryx", PCI_MEMRYX[2:] in pci_vendors or
+                 any(i.startswith("usb:" + USB_MEMRYX[2:] + ":") for i in ids), None),
                 ("SUPPORTS_CORAL", "google", bool(ids & coral), None),
                 ("SUPPORTS_INTEL_NPU", "intel", bool(windows_info.get("intel_npu")), "intel-npu"),
             )
@@ -2206,7 +2272,7 @@ class Probe:
                     vulkan = bool(root) and os.path.isfile(os.path.join(root, "System32", "vulkan-1.dll"))
             elif os_name in ("linux", "android"):
                 sysfs = [g for g in probe_linux_sysfs(self.sys_dir) if g["VENDOR"] != "nvidia" or not nvidia]
-                tree = self._gpu_device_tree()
+                tree = self._gpu_mali()
                 if not vk:
                     others = sysfs + tree
                     # Without vulkaninfo: a Vulkan loader plus a GPU whose driver ships a Vulkan ICD.
@@ -2314,24 +2380,14 @@ class Probe:
             return any(glob.glob(p) for p in globs)
         return hip_runtime(self.find_library, globs)
 
-    def _gpu_device_tree(self):
-        """Mali GPUs of the device tree (top-level nodes whose compatible names arm,mali-*, status okay)."""
-        gpus = []
-        for base in self._device_tree_bases():
-            root = self.path(base)
-            if not os.path.isdir(root):
-                continue
-            for node in sorted(glob.glob(os.path.join(glob.escape(root), "*", "compatible"))):
-                entries = [c.strip().lower() for c in (_read(node, 4096) or "").split("\0") if c.strip()]
-                mali = next((c for c in entries if c.startswith("arm,mali-")), None)
-                if mali is None:
-                    continue
-                status = (_read(os.path.join(os.path.dirname(node), "status"), 64) or "okay").strip("\0 \n")
-                if status not in ("okay", "ok"):
-                    continue
-                gpus.append({"VENDOR": "arm", "NAME": mali_name(mali), "DISCRETE": "OFF", "UNIFIED": "ON",
-                             "SOURCE": "device-tree"})
-            break
+    def _gpu_mali(self):
+        """Mali GPUs of the device tree (nodes of its top level and of its soc nodes whose compatible names arm,mali-*,
+        status okay); without one (a start with ACPI), the GPU that the firmware's ACPI devices name."""
+        gpus = [{"VENDOR": "arm", "NAME": mali_name(mali), "DISCRETE": "OFF", "UNIFIED": "ON", "SOURCE": "device-tree"}
+                for mali in self._device_tree_entries("arm,mali-")]
+        if not gpus and self.os == "linux" and self.arch == "arm64" and self._acpi_present(ACPI_CIX_GPU):
+            gpus.append({"VENDOR": "arm", "NAME": "Mali-G720-Immortalis", "DISCRETE": "OFF", "UNIFIED": "ON",
+                         "SOURCE": "acpi"})
         return gpus
 
     def _gpu_macos(self):
