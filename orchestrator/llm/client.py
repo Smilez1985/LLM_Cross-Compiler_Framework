@@ -527,6 +527,7 @@ class LLMClient:
         secret never travels on through them. A tool that needs it takes a credential by name."""
         if report is not None and not report.empty:
             report.note_restored(result.text, mapping)
+            report.note_calls([c.arguments for c in result.tool_calls], without_secrets(mapping))
             result = result.model_copy(update={"filter": report})
         if not mapping:
             return result

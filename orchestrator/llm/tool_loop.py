@@ -36,6 +36,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from orchestrator.llm.errors import Refused
+from orchestrator.llm.filter_report import NO_CALL, calling
 from orchestrator.llm.types import (ChatRequest, ChatResult, Message, ToolCall, ToolSpecLLM, Usage, json_dumps,
                                     tool_result_text)
 from orchestrator.tools.normalize import PENDING_CODES as _PENDING
@@ -214,7 +215,7 @@ def run_tool_loop(client: Any, request: ChatRequest, execute_tool: ExecuteTool, 
             except Exception:  # noqa: BLE001 - showing the text never stops the loop
                 pass
         fixing = fixed = False
-        for call in result.tool_calls:
+        for index, call in enumerate(result.tool_calls):
             failure = None
             if is_cancelled():  # answered, never run: the pairs stay consistent
                 outcome = Message.tool_result(call.id, CALL_CANCELLED, is_error=True)
@@ -230,7 +231,8 @@ def run_tool_loop(client: Any, request: ChatRequest, execute_tool: ExecuteTool, 
             else:
                 waiting = False
                 try:
-                    text = tool_result_text(execute_tool(call.name, call.arguments))
+                    with calling(result.filter.call(index) if result.filter is not None else NO_CALL):
+                        text = tool_result_text(execute_tool(call.name, call.arguments))
                     outcome = Message.tool_result(call.id, seen.sent(call, text))
                 except Exception as e:  # the model sees the failure and can adapt
                     code = str(getattr(e, "code", "") or "failed")

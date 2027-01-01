@@ -7,11 +7,12 @@ Every value is made at run time from random characters, so this file holds no se
 
 import json
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from test_secret_by_place import value
 
-from orchestrator.llm.filter_report import FilterReport, kind_word
+from orchestrator.llm.filter_report import CallFilter, FilterReport, calling, current_call, kind_word
 from orchestrator.llm.privacy import PrivacyFilter, restore
 
 KEY = b"k" * 32
@@ -130,3 +131,89 @@ def test_the_cli_prints_the_dim_line_on_standard_error_and_the_answer_on_standar
     assert result.exit_code == 0, result.output
     assert f"use {given}" in result.stdout and "Filtered before this left your computer" in result.stderr
     assert given not in result.stderr
+
+
+# --- a tool's confirmation --------------------------------------------------------------------------------------
+
+HOME = "/home/" + "alice/models"
+
+
+def loop_with_one_call(monkeypatch, text, arguments, execute):
+    """One tool call through the real client and tool loop: the model (a stand-in of the provider's adapter) answers
+    `text` with a call whose arguments `arguments(sent)` builds from the text that reached it."""
+    from orchestrator.llm.client import LLMClient, Target
+    from orchestrator.llm.tool_loop import run_tool_loop
+    from orchestrator.llm.types import ChatRequest, ChatResult, Message, ToolCall
+    turns = []
+
+    def answer(request, model):
+        turns.append(request)
+        if len(turns) > 1:
+            done = Message(role="assistant", content="done")
+            return ChatResult(message=done, text="done", stop="end", new_messages=[done])
+        calls = [ToolCall(id=f"c{i}", name="look", arguments=given)
+                 for i, given in enumerate(arguments(request.messages[-1].content))]
+        said = Message(role="assistant", content="", tool_calls=calls)
+        return ChatResult(message=said, text="", stop="tool_use", tool_calls=calls, new_messages=[said])
+
+    client = LLMClient.__new__(LLMClient)
+    target = cast(Target, SimpleNamespace(local=False, provider="cloud", model="m"))
+    for name, stand_in in {"config": SimpleNamespace(get=lambda key, default=None: default),
+                           "adapter": lambda _target: SimpleNamespace(chat=answer), "_privacy_key": lambda: KEY,
+                           "_calibrate": lambda *a: None}.items():
+        monkeypatch.setattr(client, name, stand_in, raising=False)
+    chat = SimpleNamespace(chat=lambda request: client._call(target, request))
+    run_tool_loop(chat, ChatRequest(system="", messages=[Message.user(text)], tools=[], task="chat"), execute)
+
+
+def test_the_question_about_a_call_knows_what_was_put_back_in_that_call_only(monkeypatch):
+    given, asked = value("call"), []
+
+    def arguments(sent):
+        words = sent.split()
+        assert given not in sent and "10.1.2.3" not in sent
+        return [{"host": words[-1], "secret": words[3]}, {"host": "nowhere"}]
+
+    def execute(name, inp):
+        asked.append((inp, current_call()))
+        return "ok"
+
+    loop_with_one_call(monkeypatch, f"tool login --password {given} on 10.1.2.3", arguments, execute)
+    (first, call), (_second, other) = asked
+    assert first["host"] == "10.1.2.3" and first["secret"].startswith("<SECRET_"), "a secret stays a placeholder"
+    text = f"  host: {first['host']}\n  secret: {first['secret']}"
+    assert [text[a:b] for a, b, _ in call.stretches(text)] == ["10.1.2.3"]
+    assert call.lines(text) == ["The AI provider saw only placeholders for: 1 IP address.",
+                                "A secret stays a placeholder: the tool does not get its value."]
+    assert other.counts() == [] and other.lines("  host: nowhere") == [], "the other call had nothing"
+    assert current_call().counts() == [], "nothing is left after the call"
+    assert "10.1.2.3" not in repr(call)
+
+
+def test_a_value_is_found_as_the_question_shows_it_and_only_as_a_whole_word():
+    call = CallFilter([("USER", "pi"), ("PATH", HOME), ("PATH", "C:\\Users\\alice")])
+    text = f'user: pi, pipeline, 31415pi\npaths: ["{HOME}", "C:\\\\Users\\\\alice"]\none: C:\\Users\\alice'
+    assert [text[a:b] for a, b, _ in call.stretches(text)] == [
+        "pi", HOME, "C:\\\\Users\\\\alice", "C:\\Users\\alice"]
+
+
+def test_a_secret_directly_after_a_letter_is_still_marked_in_the_persons_text():
+    given = value("glued")
+    report = FilterReport()
+    report.add("input", "password flag", "<SECRET_00000000>", given)
+    text = f"mysql -p{given}"
+    assert [text[a:b] for a, b, _ in report.stretches(text)] == [given]
+
+
+def test_the_terminal_says_under_the_question_what_the_filter_did(monkeypatch, capsys):
+    from orchestrator import cli
+    spec = SimpleNamespace(name="look", title="Look")
+    inp = SimpleNamespace(model_dump=lambda mode: {"host": "10.1.2.3"})
+    monkeypatch.setattr("sys.stdin", SimpleNamespace(isatty=lambda: True))
+    monkeypatch.setattr(cli.click, "confirm", lambda *a, **k: False)
+    with calling(CallFilter([("IP", "10.1.2.3")])):
+        assert cli._ditto_confirm(spec, inp) is False
+    err = capsys.readouterr().err
+    assert err.index("host: 10.1.2.3") < err.index("The AI provider saw only placeholders for: 1 IP address.")
+    assert cli._ditto_confirm(spec, inp) is False
+    assert "placeholders" not in capsys.readouterr().err, "nothing for a local provider"

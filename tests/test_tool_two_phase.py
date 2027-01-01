@@ -288,7 +288,7 @@ class TestChannelLimits:
         definition = "RUN apt-get install -y vendor-sdk\n" * 260
         confirm = tool_confirmation.ToolConfirmation()
         shown = []
-        confirm.ask_user = lambda title, text, offer=None: shown.append(text) or True
+        confirm.ask_user = lambda title, text, offer=None, call=None: shown.append(text) or True
         long_registry.call("create_module", {"definition": definition}, ToolContext("ditto", confirm=confirm.confirm))
         assert 9000 <= len(shown[0]) <= confirmation.MAX_FRAMEWORK and long_registry.ran == [definition]
         dialog, allow = tool_confirmation.long_question_dialog(None, "Create a target module", shown[0])

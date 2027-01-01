@@ -16,7 +16,7 @@ from test_secret_by_place import value  # noqa: E402
 
 from orchestrator.Core.ditto_manager import ChatReply
 from orchestrator.gui.chat_panel.composer import Composer
-from orchestrator.llm.filter_report import FilterReport
+from orchestrator.llm.filter_report import CallFilter, FilterReport, calling
 from orchestrator.llm.privacy import PrivacyFilter
 from orchestrator.llm.types import Message
 
@@ -221,3 +221,76 @@ def test_an_answer_without_a_report_is_not_marked(make_panel, feed, qapp):  # no
     panel = make_panel(feed)
     _turn(panel, TYPED, "Done.", None)
     assert _editors(panel.feed_view.bubble_of(panel._turn_person_id)) == [] and panel._marked_ids == []
+
+
+# --- a tool's confirmation --------------------------------------------------------------------------------------
+
+def asked_dialog(monkeypatch, call, arguments, press=0):
+    """The dialog ToolConfirmation opens for a call with these arguments: what it shows, and the answer."""
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QLabel, QPlainTextEdit
+
+    from orchestrator.gui import tool_confirmation
+    seen = {}
+
+    def run(dialog):
+        view = dialog.findChild(QPlainTextEdit)
+        text = view.toPlainText()
+        hint = dialog.findChild(QLabel, "lbl_ask_filter")
+        seen.update(text=text, hint=hint.text() if hint else None, default=[
+            b.text() for b in dialog.findChildren(tool_confirmation.QPushButton) if b.isDefault()],
+            marked=[s.cursor.selectedText() for s in view.extraSelections()])
+        return press
+
+    monkeypatch.setattr(tool_confirmation.QDialog, "exec", run)
+    with calling(call):
+        seen["answer"] = tool_confirmation.ToolConfirmation().confirm(
+            SimpleNamespace(name="look", title="Look"), SimpleNamespace(model_dump=lambda mode: arguments))
+    return seen
+
+
+def test_a_confirmation_marks_what_the_provider_saw_only_as_a_placeholder(qapp, monkeypatch):
+    token = "<SECRET_" + "0a1b2c3d>"
+    seen = asked_dialog(monkeypatch, CallFilter([("IP", "10.1.2.3")]), {"host": "10.1.2.3", "login": token})
+    assert seen["marked"] == ["10.1.2.3", token] and seen["default"] == ["Deny"] and seen["answer"] is False
+    assert seen["hint"] == ("The AI provider saw only placeholders for what is underlined: 1 IP address.\n"
+                            "A secret stays a placeholder: the tool does not get its value.")
+    assert "  host: 10.1.2.3" in seen["text"] and "placeholder" not in seen["text"], "the question stays as it is"
+    assert asked_dialog(monkeypatch, CallFilter([("IP", "10.1.2.3")]), {"host": "10.1.2.3"}, press=1)["answer"] is True
+
+
+def test_a_confirmation_from_a_worker_thread_has_the_marks_of_its_call(qapp, monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from orchestrator.gui.tool_confirmation import ToolConfirmation
+    asked, answers = [], []
+    confirmation = ToolConfirmation()
+    monkeypatch.setattr(confirmation, "ask_user", lambda title, text, offer=None, call=None: asked.append(call) or True)
+    call = CallFilter([("IP", "10.1.2.3")])
+
+    def work():
+        spec, inp = SimpleNamespace(name="look", title="Look"), SimpleNamespace(model_dump=lambda mode: {"a": "b"})
+        with calling(call):
+            answers.append(confirmation.confirm(spec, inp))
+        answers.append(confirmation.confirm(spec, inp))
+
+    worker = threading.Thread(target=work)
+    worker.start()
+    deadline = time.monotonic() + 10
+    while worker.is_alive() and time.monotonic() < deadline:
+        qapp.processEvents()
+        time.sleep(0.01)
+    worker.join(1)
+    assert answers == [True, True] and asked == [call, None]
+
+
+def test_the_line_in_a_german_confirmation(qapp, monkeypatch):
+    from types import SimpleNamespace
+
+    from orchestrator.utils import localization
+    monkeypatch.setattr(localization, "_instance", SimpleNamespace(current_lang="de"))
+    seen = asked_dialog(monkeypatch, CallFilter([("IP", "10.1.2.3"), ("IP", "10.1.2.4")]), {"host": "10.1.2.3"})
+    assert seen["hint"] == "Der KI-Anbieter sah für das Unterstrichene nur Platzhalter: 2 IP-Adressen."

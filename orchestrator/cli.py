@@ -857,6 +857,7 @@ def _confirm_tool_call(spec, inp, actor: str) -> bool:
     module definition) is shown whole, through the pager when it does not fit the screen. Ctrl+C or the end of input at
     a prompt is a no as well (the registry records it like any other), never a failed tool call. `actor` names who
     calls (Ditto, the archive's expert)."""
+    from orchestrator.llm.filter_report import current_call
     from orchestrator.tools.confirmation import MAX_ELICITATION, MAX_FRAMEWORK, CallTooLong, describe_call
     from orchestrator.tools.registry import current_question
     try:
@@ -879,6 +880,8 @@ def _confirm_tool_call(spec, inp, actor: str) -> bool:
         click.echo_via_pager(text + "\n")
     else:
         click.echo(text, err=True)
+    for line in current_call().lines(text):   # what the prompt filter did to the arguments; never a value
+        click.secho(line, err=True, dim=True)
     try:
         return _ditto_answer()
     except click.Abort:   # Ctrl+C or the end of input at one of the prompts

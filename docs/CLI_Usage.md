@@ -1884,7 +1884,9 @@ stays). Ctrl+C or the end of input at a confirmation is a no. Nothing is saved t
 `--provider`/`--model` hold for this command only: they are never saved, also not when a tool saves the settings
 during the question. For a cloud provider, one dim line on stderr says what the prompt filter replaced before the question left
 this computer, by place and kind with a count, and what it put back in the answer (never a value; a secret is named by
-a label such as SECRET_1); nothing is printed for a local model or when nothing was replaced.
+a label such as SECRET_1); nothing is printed for a local model or when nothing was replaced. Under the question of a
+tool, dim lines name the kinds of values in its arguments that the provider saw only as placeholders, and say when a
+secret stays a placeholder for the tool.
 
 | Option | Meaning |
 |---|---|

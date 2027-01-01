@@ -1251,7 +1251,12 @@ whole request and what was put back in the answer, and your sent question and th
 value that the chat already shows as `REDACTED` in your own message has nothing to underline there). A
 secret is named by a short label (`SECRET_1`), never by its value. A click, an empty field or the next question hides
 it; nothing is shown for a local model or when nothing is replaced. `llm-cli ditto ask` prints one dim line with the
-same list on standard error. The marks in a tool's confirmation are **planned**.
+same list on standard error.
+
+When Ditto asks you before it runs a tool, the dialog underlines the arguments that the provider saw only as
+placeholders, and the line below names their kinds with a count. A secret's placeholder is underlined too: the tool
+gets the placeholder, not the value. `llm-cli ditto ask` prints the same lines under its question. You confirm exactly
+what the tool gets; nothing is marked for a local model.
 
 ### Structured answers and the dangerous-command filter
 

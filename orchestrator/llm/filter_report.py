@@ -10,14 +10,21 @@ answer comes back (llm/client.py). It answers three questions without ever holdi
 - what was put back in the answer (`restored_lines`);
 - where the person's own text holds a replaced value (`stretches`), so a window can mark exactly those stretches.
 
+What came back in the arguments of one tool call is a CallFilter of its own: the tool loop (llm/tool_loop.py) names it
+with `calling` while the call runs, and the question the person gets before the call reads it with `current_call`.
+
 Places are the parts of a request: the person's input, the history, the system prompt, tool results, knowledge
 excerpts and tool arguments. Only the report's *text* is safe to show, log or pass on; the values it keeps to find
 the stretches live in memory on this computer, never in `repr`, `as_data` or `lines`, and are dropped with the
 report. A secret gets a short label (SECRET_1, in the order the report met it), never the placeholder that was sent.
-Standard library only.
+Imports only the standard library.
 """
 
-from typing import Dict, List, Optional, Tuple
+import contextvars
+import json
+import re
+from contextlib import contextmanager
+from typing import Any, Dict, Generator, Iterable, List, Optional, Sequence, Tuple
 
 PLACES = ("input", "history", "system", "tool_results", "knowledge", "tool_arguments")
 PLACE_WORDS = {"input": "your input", "history": "history", "system": "system prompt", "tool_results": "tool results",
@@ -30,12 +37,102 @@ KIND_WORDS = {"IP": ("IP address", "IP addresses"), "MAC": ("MAC address", "MAC 
               "UUID": ("UUID", "UUIDs"), "PATH": ("path", "paths")}
 HIDDEN_FOR_GOOD = "credential hidden for good"   # a header or query parameter: no placeholder, nothing comes back
 SECRET_PREFIX = "SECRET"
+_KEPT = re.compile(rf"<{SECRET_PREFIX}_[0-9a-f]{{8}}>")
+Stretch = Tuple[int, int, str]
 
 
 def kind_word(kind: str, count: int = 1) -> str:
     """The words for a kind: personal data by KIND_WORDS, a secret by the name of its rule ("password flag")."""
     one, many = KIND_WORDS.get(kind, (kind, kind if kind.endswith("s") else kind + "s"))
     return one if count == 1 else many
+
+
+def _stretches(text: str, values: Iterable[Tuple[str, str]]) -> List[Stretch]:
+    """(start, end, kind) of each place of `text` that holds one of `values` (kind, value), in order and without
+    overlaps (the longer one wins). Personal data counts only as a whole word (the user name "pi" is not in
+    "pipeline"); a secret can follow a letter (`mysql -pVALUE`)."""
+    found: List[Stretch] = []
+    for kind, value in values:
+        if not value:
+            continue
+        whole = kind in KIND_WORDS
+        at = text.find(value)
+        while at != -1:
+            end = at + len(value)
+            if not (whole and (_in_word(text, at) or _in_word(text, end))):
+                found.append((at, end, kind))
+            at = text.find(value, end)
+    found.sort(key=lambda s: (s[0], -(s[1] - s[0])))
+    out: List[Stretch] = []
+    for item in found:
+        if not out or item[0] >= out[-1][1]:
+            out.append(item)
+    return out
+
+
+def _in_word(text: str, at: int) -> bool:
+    """Whether a word goes on across the position `at`."""
+    return 0 < at < len(text) and all(ch.isalnum() or ch == "_" for ch in text[at - 1:at + 1])
+
+
+def kept_secrets(text: str) -> List[Stretch]:
+    """(start, end, "SECRET") of each secret's placeholder in `text`: a tool gets the placeholder, never the value."""
+    return [(m.start(), m.end(), SECRET_PREFIX) for m in _KEPT.finditer(text)]
+
+
+class CallFilter:
+    """The values put back in the arguments of one tool call: the provider saw a placeholder for each. Like the
+    report, it keeps them in memory only and never says one."""
+
+    def __init__(self, back: Sequence[Tuple[str, str]] = ()):
+        self._back = tuple(back)   # (kind, value), each value once
+
+    def __repr__(self) -> str:   # never a value
+        return f"CallFilter({len(self._back)} put back)"
+
+    def counts(self) -> List[Tuple[str, int]]:
+        """(kind, how many values), by kind."""
+        kinds = [kind for kind, _value in self._back]
+        return [(kind, kinds.count(kind)) for kind in sorted(set(kinds))]
+
+    def stretches(self, text: str) -> List[Stretch]:
+        """Where `text`, the question about the call, shows these values; it escapes what is hidden or stands in a
+        list (tools/confirmation.visible), so each is looked for as it is shown there too."""
+        from orchestrator.tools.confirmation import visible
+        forms = {(kind, form) for kind, value in self._back
+                 for form in (visible(value), visible(json.dumps(value, ensure_ascii=False)[1:-1]))}
+        return _stretches(text, sorted(forms))
+
+    def lines(self, text: str) -> List[str]:
+        """What the person is told under the question `text`, in English, for the command line."""
+        out = []
+        if self._back:
+            parts = "; ".join(f"{n} {kind_word(kind, n)}" for kind, n in self.counts())
+            out.append(f"The AI provider saw only placeholders for: {parts}.")
+        kept = len({text[start:end] for start, end, _kind in kept_secrets(text)})
+        if kept:
+            out.append("A secret stays a placeholder: the tool does not get its value." if kept == 1 else
+                       f"{kept} secrets stay placeholders: the tool does not get their values.")
+        return out
+
+
+NO_CALL = CallFilter()
+_CALL: contextvars.ContextVar[CallFilter] = contextvars.ContextVar("lcf_call_filter", default=NO_CALL)
+
+
+@contextmanager
+def calling(call: CallFilter) -> Generator[None, None, None]:
+    """While it lasts, `call` is what current_call gives in this thread."""
+    token = _CALL.set(call)
+    try:
+        yield
+    finally:
+        _CALL.reset(token)
+
+
+def current_call() -> CallFilter:
+    """What the filter put back in the arguments of the tool call that runs now (nothing for a local provider)."""
+    return _CALL.get()
 
 
 class FilterReport:
@@ -49,6 +146,7 @@ class FilterReport:
         self._kinds: Dict[str, str] = {}         # token -> kind
         self._restored: Dict[str, int] = {}      # kind -> how often a placeholder of it was put back
         self._restored_labels: List[str] = []
+        self._calls: List[CallFilter] = []       # one per tool call of the answer, in its order
 
     def __repr__(self) -> str:   # never a value
         return f"FilterReport({self.total} replaced, {sum(self._restored.values())} put back)"
@@ -82,6 +180,14 @@ class FilterReport:
                 label = self._labels.get(token)
                 if label and label not in self._restored_labels:
                     self._restored_labels.append(label)
+
+    def note_calls(self, arguments: Sequence[Any], mapping: Dict[str, str]) -> None:
+        """The arguments of each tool call of the answer, as the model wrote them, and the mapping that is put back in
+        them (privacy.without_secrets)."""
+        for given in arguments:
+            text = json.dumps(given, default=str)
+            self._calls.append(CallFilter([(self._kinds.get(token, ""), value) for token, value in mapping.items()
+                                           if token in text]))
 
     # --- reading ----------------------------------------------------------------------------------------------
     @property
@@ -141,25 +247,16 @@ class FilterReport:
                              for p, k, n, labels in self.counts()],
                 "restored": dict(self.restored())}
 
-    def stretches(self, text: str) -> List[Tuple[int, int, str]]:
+    def call(self, index: int) -> CallFilter:
+        """What was put back in the arguments of the answer's tool call number `index`."""
+        return self._calls[index] if 0 <= index < len(self._calls) else NO_CALL
+
+    def stretches(self, text: str) -> List[Stretch]:
         """(start, end, kind) of each stretch of `text` that holds a replaced value of this request, in order and
         without overlaps: the marks for the person's own text (the input field, the sent message, the answer with
         its values put back). Found by the values kept in memory; nothing about a value leaves this method."""
-        found: List[Tuple[int, int, str]] = []
-        for token, value in self._values.items():
-            if not value:
-                continue
-            at = text.find(value)
-            while at != -1:
-                found.append((at, at + len(value), self._kinds.get(token, "")))
-                at = text.find(value, at + len(value))
-        found.sort(key=lambda s: (s[0], -(s[1] - s[0])))
-        out: List[Tuple[int, int, str]] = []
-        for item in found:
-            if out and item[0] < out[-1][1]:
-                continue
-            out.append(item)
-        return out
+        return _stretches(text, [(self._kinds.get(token, ""), value) for token, value in self._values.items()])
 
 
-__all__ = ["FilterReport", "HIDDEN_FOR_GOOD", "KIND_WORDS", "PLACES", "PLACE_WORDS", "SEEN_PLACES", "kind_word"]
+__all__ = ["CallFilter", "FilterReport", "HIDDEN_FOR_GOOD", "KIND_WORDS", "NO_CALL", "PLACES", "PLACE_WORDS",
+           "SEEN_PLACES", "calling", "current_call", "kept_secrets", "kind_word"]

@@ -1966,7 +1966,9 @@ ein Nein. Nichts wird im Chatverlauf gespeichert, und `--provider`/`--model` gel
 nie gespeichert, auch nicht, wenn ein Tool während der Frage die Einstellungen speichert. Bei einem Cloud-Anbieter sagt eine
 gedämpfte Zeile auf stderr, was der Prompt-Filter ersetzt hat, bevor die Frage diesen Computer verließ, nach Ort und Art mit
 Anzahl, und was er in der Antwort wieder eingesetzt hat (nie ein Wert; ein Secret heißt mit einem Etikett wie SECRET_1);
-bei einem lokalen Modell oder wenn nichts ersetzt wurde, wird nichts ausgegeben.
+bei einem lokalen Modell oder wenn nichts ersetzt wurde, wird nichts ausgegeben. Unter der Frage zu einem Tool nennen
+gedämpfte Zeilen die Arten der Werte in seinen Argumenten, die der Anbieter nur als Platzhalter sah, und sagen, wenn ein
+Secret für das Tool ein Platzhalter bleibt.
 
 | Option | Bedeutung |
 |---|---|

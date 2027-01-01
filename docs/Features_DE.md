@@ -1372,7 +1372,12 @@ Frage und die Antwort tragen dieselbe Unterstreichung (ein Wert, den der Chat in
 `REDACTED` zeigt, hat dort nichts zu unterstreichen). Ein Geheimnis heißt mit einem kurzen Etikett (`SECRET_1`), nie mit
 seinem Wert. Ein Klick, ein leeres Feld oder die nächste Frage blendet es aus; bei einem lokalen Modell oder wenn nichts
 ersetzt wird, erscheint nichts. `llm-cli ditto ask` gibt eine gedämpfte Zeile mit derselben Liste auf der
-Standardfehlerausgabe aus. Die Markierungen in der Bestätigung eines Werkzeugs sind **geplant**.
+Standardfehlerausgabe aus.
+
+Fragt dich Ditto, bevor es ein Werkzeug ausführt, unterstreicht der Dialog die Argumente, die der Anbieter nur als
+Platzhalter sah, und die Zeile darunter nennt ihre Arten mit Anzahl. Auch der Platzhalter eines Geheimnisses ist
+unterstrichen: Das Werkzeug bekommt den Platzhalter, nicht den Wert. `llm-cli ditto ask` gibt dieselben Zeilen unter
+seiner Frage aus. Du bestätigst genau das, was das Werkzeug bekommt; bei einem lokalen Modell wird nichts markiert.
 
 ### Strukturierte Antworten und der Filter für gefährliche Befehle
 
