@@ -7,8 +7,9 @@ files of others. Rockchip does not document the number: an unknown one is report
 
 The same rule runs in three places, as Docker's does (Core/docker_offer.py): a build is refused before it is packaged
 and a package before anything is uploaded when the board's stored probe names a runtime of the other line
-(board_refusal), and deploy.sh looks at the board's libraries itself before it installs the model (deploy_sh_lines, so
-a package carried to an air-gapped board is checked too). A board whose runtime is not known is not refused: a program
+(Core/npu_fit.py), and deploy.sh looks at the board's libraries itself before it installs the model (deploy_sh_lines, so
+a package carried to an air-gapped board is checked too). None of them stops a package that brings the runtime of the
+model's line itself (Core/rkllm_runtime.py). A board whose runtime is not known is not refused: a program
 such as RKLLama brings its own library, in a folder nobody else knows.
 """
 
@@ -16,9 +17,9 @@ from __future__ import annotations
 
 import struct
 import zipfile
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import IO, Any, List, Optional
+from typing import IO, Any, List, Optional, Union
 
 from orchestrator.utils.said import say
 
@@ -28,6 +29,7 @@ HEAD_BYTES = 8
 LINES = {3: "1.x", 4: "2.x"}   # the number behind the magic: the line of the toolkit that made the file
 RUNTIME_KEY = "RKLLM_RUNTIME_VERSION"
 LIBRARY = "librkllmrt.so"
+RUNTIME_FOLDER = "runtime/rkllm"   # in a package: this folder, then the version, then the library and its licence
 # Where a board's loader finds the library, in its order (the probe looks in the same folders: scripts/hardware_probe).
 LIBRARY_FOLDERS = ("/usr/local/lib", "/usr/local/lib/aarch64-linux-gnu", "/lib/aarch64-linux-gnu",
                    "/usr/lib/aarch64-linux-gnu", "/lib/arm-linux-gnueabihf", "/usr/lib/arm-linux-gnueabihf",
@@ -40,11 +42,12 @@ class NotRkllm(ValueError):
 
 @dataclass(frozen=True)
 class RkllmModel:
-    """One `.rkllm` file: its name, the number in its head, and the line of the runtime it needs ("1.x", "2.x"; None
-    for a number nobody here knows)."""
+    """One `.rkllm` file: its name, the number in its head, the line of the runtime it needs ("1.x", "2.x"; None for a
+    number nobody here knows), and the version of the runtime its package brings (None: none)."""
     name: str
     number: int
     line: Optional[str]
+    runtime: Optional[str] = None
 
 
 def is_rkllm(name: Any) -> bool:
@@ -68,7 +71,16 @@ def file_model(path: Path) -> Optional[RkllmModel]:
         return read_model(f, Path(path).name)
 
 
-def package_model(package: Path) -> Optional[RkllmModel]:
+def _packed_runtime(names: List[str]) -> Optional[str]:
+    """The version of the runtime a package with these files brings (Core/rkllm_runtime.py), or None."""
+    for name in names:
+        parts = name.split("/")
+        if len(parts) == 4 and "/".join(parts[:2]) == RUNTIME_FOLDER and parts[3] == LIBRARY:
+            return parts[2]
+    return None
+
+
+def package_model(package: Union[Path, IO[bytes]]) -> Optional[RkllmModel]:
     """The RKLLM model a deployment package installs on the board: the model file at its top level. None for a package
     without one, with Docker images (the model then runs in the container's own runtime) or that cannot be read (its
     deploy says that on its own). NotRkllm for a file that is no RKLLM model."""
@@ -79,7 +91,7 @@ def package_model(package: Path) -> Optional[RkllmModel]:
             if len(models) != 1 or any(n.startswith("images/") for n in names):
                 return None
             with zf.open(models[0]) as f:
-                return read_model(f, models[0])
+                return replace(read_model(f, models[0]), runtime=_packed_runtime(names))
     except (OSError, zipfile.BadZipFile, RuntimeError, NotImplementedError):
         return None
 
@@ -92,21 +104,11 @@ def line_of(version: Any) -> Optional[str]:
 
 def runtime_refusal(model: RkllmModel, runtime: Any) -> Optional[str]:
     """Why `model` may not go to a board with the runtime version its probe names, or None: the lines are the same, or
-    one of the two is not known."""
+    one of the two is not known, or the package brings the runtime the model needs."""
     have = line_of(runtime)
-    if model.line is None or have is None or have == model.line:
+    if model.line is None or have is None or have == model.line or line_of(model.runtime) == model.line:
         return None
     return say("core.rkllm.other_line", name=model.name, line=model.line, runtime=str(runtime))
-
-
-def board_refusal(model: Optional[RkllmModel], state_dir: Any, host: str, port: int = 22) -> Optional[str]:
-    """runtime_refusal with the stored probe of the board at this address (`state_dir`: the per-user folder). None for
-    no RKLLM model and for a board without a stored probe."""
-    if model is None or not state_dir:
-        return None
-    from orchestrator.runtime.device.devices import stored_profile
-    profile = stored_profile(Path(state_dir), host, port)
-    return runtime_refusal(model, profile.get(RUNTIME_KEY)) if profile is not None else None
 
 
 def deploy_sh_lines(model: RkllmModel) -> List[str]:
@@ -146,6 +148,6 @@ def deploy_sh_lines(model: RkllmModel) -> List[str]:
     ]
 
 
-__all__ = ["HEAD_BYTES", "LIBRARY", "LIBRARY_FOLDERS", "LINES", "MAGIC", "NotRkllm", "RUNTIME_KEY", "RkllmModel",
-           "board_refusal", "deploy_sh_lines", "file_model", "is_rkllm", "line_of", "package_model", "read_model",
+__all__ = ["HEAD_BYTES", "LIBRARY", "LIBRARY_FOLDERS", "LINES", "MAGIC", "NotRkllm", "RUNTIME_FOLDER", "RUNTIME_KEY",
+           "RkllmModel", "deploy_sh_lines", "file_model", "is_rkllm", "line_of", "package_model", "read_model",
            "runtime_refusal"]

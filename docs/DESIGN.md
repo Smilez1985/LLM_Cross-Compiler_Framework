@@ -50,8 +50,8 @@ formats:
 | Format | Runs on | Boards | Typical use |
 |---|---|---|---|
 | GGUF (llama.cpp) | CPU | all four | chat models on any board |
-| RKLLM | NPU | RK3588, RK3576 | chat models on the neural processor |
-| RKNN | NPU | all four | ONNX vision and audio models |
+| RKLLM | NPU | RK3588, RK3576 | language models; converted by RKLLM-Toolkit, run by the RKLLM runtime `librkllmrt` |
+| RKNN | NPU | all four | vision and audio models (ONNX); converted by RKNN-Toolkit2, run by the RKNN runtime `librknnrt` |
 
 `llm-cli` is the console command defined in `pyproject.toml`. If it is not on your PATH, run
 `python -m orchestrator.cli` from the installation folder instead; the options are the same.
@@ -6521,7 +6521,28 @@ Settled while the recognition and the checks were built, under the same mandate:
   in another folder. A package with Docker images is not checked: the container's own runtime counts.
 - A file that ends in `.rkllm` without the head of an RKLLM model is not packaged.
 
-In this order: the build (done), the recognition and checks (done), then the runtimes on the board. Running a `.rkllm` model
+Settled while the runtime on the board was built, under the same mandate:
+
+- A package with a `.rkllm` model brings the runtime of its line: 1.3.1 or 2.0.0, pinned by commit, size and SHA256,
+  loaded at packaging and kept on this computer, with Rockchip's licence, which allows passing it on with its notice.
+  The person can leave it out. A model of an unknown number brings none.
+- On the board it lies beside the models in `rkllm-runtime-<version>`, whatever the board already has; no system folder
+  is written. Without the 64-bit ARM loader, or with `RKLLM_RUNTIME` named, `deploy.sh` checks the board's own
+  libraries as before. The check before a build therefore no longer compares the board's RKLLM runtime.
+- The maintainer asked for the hardware probe to come first and the place a model runs to follow from model, purpose and
+  hardware. The deploy probes the board over its own session before it uploads a model for the NPU and stores the
+  result. GGUF runs on the CPU of every board; RKLLM on the NPU of RK3588, RK3576, RK3562 and RV1126B; RKNN, for vision
+  and audio, on the NPU of every Rockchip chip of the target. An RK3566 and an RK3568 run a language model on the CPU.
+- A model that does not fit is refused with the way on, for an AI with the code `model_not_for_board`. A probe that
+  fails or names no chip refuses nothing. The Mali GPU is no choice here until a
+  measurement on a board shows that it beats the CPU.
+- RKLLM-Toolkit, the RKLLM runtime, RKNN-Toolkit2 and the RKNN runtime are four products and are named apart
+  everywhere. The list of chips for RKLLM stands in one module; letter variants (RK3588S) and the RK3582 count as the
+  chip they are. The source catalogue had named the RK3566 and RK3568 for RKLLM.
+- RKNN-Toolkit2 stays at 2.3.2, although 2.5.0 is out: 2.5.0 stops while it builds YOLO11 and YOLO26
+  ([research](recherche/RKNN_Vision.md)). The board's RKNN runtime is 2.5.0, which loads models of 2.3.2.
+
+In this order: the build (done), the recognition and checks (done), the runtimes on the board (done). Running a `.rkllm` model
 as an engine of the board, with sign-in like the others, is a step of its own, because Rockchip's server has none.
 
 Now in: [Targets, hardware and templates](#targets-hardware-and-templates)
@@ -6588,7 +6609,8 @@ What each released version contains is recorded in the [changelog](../CHANGELOG.
 | Importance matrix (IMatrix) | Statistics computed on sample text that tell the quantizer which weights matter most; needed for very low-bit types. |
 | Calibration text / dataset | The sample text (or sample inputs) used for an importance matrix or for NPU quantization. |
 | NPU | Neural processing unit, a chip block for AI workloads, for example in the RK3588. |
-| RKLLM / RKNN | Rockchip's model formats for its NPU: RKLLM for language models, RKNN for other (ONNX) models. |
+| RKLLM | Rockchip's format for language models on its NPU. RKLLM-Toolkit converts on a PC, the RKLLM runtime (`librkllmrt`) runs the model on the board. Not for the RK3566 and RK3568. |
+| RKNN | Rockchip's format for other models on its NPU, above all vision. RKNN-Toolkit2 converts on a PC, the RKNN runtime (`librknnrt`) runs the model on the board. Toolkits and runtimes of RKLLM and RKNN are separate and never stand in for each other. |
 | Target / board | A target is a hardware family with its own toolbox image (here: Rockchip); a board is one chip within it (for example RK3566). |
 | Build container image | The Docker image with a target's toolchain (compilers, converters, llama.cpp tools) that the build stages run in on the build computer; built from the target's Dockerfile, labelled with its target and its inputs. It never goes to the board. |
 | Target artifact / package / bundle | What a build makes for the board and what is deployed: the model files with their manifest (target artifact), the golden ZIP or runtime package (package) and the bundle that combines several components. |

@@ -19,8 +19,9 @@ import shutil
 import tempfile
 import json
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from orchestrator.remote.transport import PARAMIKO_AVAILABLE   # true while paramiko imports (tested on first use)
@@ -33,8 +34,10 @@ from orchestrator.utils.logging import get_logger
 from orchestrator.Core.builder import BUILD_MANIFEST, MODEL_FILE_SUFFIXES, is_staging_folder
 from orchestrator.remote.address import USER_PATTERN, valid_host, valid_user
 from orchestrator.remote.text import LINE_CHARS, OUTPUT_LINES, keep_tail
-from orchestrator.Core.rkllm_models import NotRkllm, RkllmModel, board_refusal, file_model, package_model
-from orchestrator.Core.rkllm_models import deploy_sh_lines as rkllm_sh_lines
+from orchestrator.Core import rkllm_runtime
+from orchestrator.Core.build_formats import NPU_FORMATS
+from orchestrator.Core.npu_fit import package_refusal, stored_refusal
+from orchestrator.Core.rkllm_models import RUNTIME_FOLDER, RkllmModel, file_model
 from orchestrator.utils.helpers import sha256_fileobj, write_sha256sums
 from orchestrator.utils.helpers import sha256_file  # deployment_manager.sha256_file, a public name
 from orchestrator.utils.next_steps import WithSteps
@@ -353,16 +356,19 @@ def resolve_package_source(framework: Any, artifact: Any, output_dir: Path) -> P
 
 def make_package(manager: Any, framework: Any, artifact: Any, profile: str, docker: bool, output_dir: Path, *,
                  kv_cache: Optional[str] = None, cancelled: Optional[Callable[[], bool]] = None,
-                 containers: Optional[Any] = None) -> Path:
+                 containers: Optional[Any] = None, runtime: bool = True) -> Path:
     """The deployment ZIP for a board this computer need not reach (`llmcf deploy package` and the GUI's "Create
     package only..."): the model, its provenance, deploy.sh and checksums, with `docker` also the container images
     (air-gap; `containers`: the ones the person chose in the Deployment tab, None: every one, package_docker_config).
-    Written to `output_dir`; raises DeployError with the reason and the next step."""
+    A `.rkllm` model takes the RKLLM runtime of its line along unless `runtime` is off. Written to `output_dir`;
+    raises DeployError with the reason and the next step."""
     extra: Dict[str, Any] = {}
     if cancelled is not None:
         extra["cancelled"] = cancelled
     if kv_cache:
         extra["kv_cache"] = kv_cache
+    if not runtime:
+        extra["runtime"] = False
     return manager.create_package(resolve_package_source(framework, artifact, output_dir), profile,
                                   package_docker_config(docker, containers), Path(output_dir), **extra)
 
@@ -410,7 +416,8 @@ class DeploymentManager:
     # --- PACKAGE GENERATION ---
 
     def create_package(self, artifact_path: Path, profile_name: str, docker_config: Dict, output_dir: Path, *,
-                       cancelled: Optional[Callable[[], bool]] = None, kv_cache: Optional[str] = None) -> Path:
+                       cancelled: Optional[Callable[[], bool]] = None, kv_cache: Optional[str] = None,
+                       runtime: bool = True) -> Path:
         """
         Creates the ZIP package for the device: the model file (and the build's manifest and model card), the static
         user configs, the generated deploy.sh and checksums; with docker_config["use_docker"] also the Docker images
@@ -418,6 +425,8 @@ class DeploymentManager:
         reason. `cancelled()` is checked between the steps; the zip is written under a temporary name and renamed
         when complete, so a cancelled or failed package leaves no file. `kv_cache`: the KV-cache type of the board's
         deploy settings (eighth round N7), named in the start command deploy.sh prints for a GGUF model.
+        `runtime`: an RKLLM model takes the runtime of its line along (Core/rkllm_runtime.py), except with Docker
+        images, where the container has its own.
         """
         stop = cancelled or (lambda: False)
         build_dir = Path(artifact_path) if Path(artifact_path).is_dir() else None
@@ -459,6 +468,9 @@ class DeploymentManager:
                     if (build_dir / extra).is_file():
                         shutil.copy2(build_dir / extra, temp_path / extra)
             check_stop()
+            if rkllm is not None and runtime and not use_docker:
+                rkllm = self._pack_rkllm_runtime(rkllm, temp_path, stop)
+                check_stop()
 
             # B. Configs (User Profiles, Prompts)
             self._bundle_user_configs(temp_path / "data" / "configs")
@@ -513,6 +525,32 @@ class DeploymentManager:
 
             self.logger.info(f"Deployment Package created: {pkg_path}")
             return pkg_path
+
+    def _pack_rkllm_runtime(self, model: RkllmModel, folder: Path, stop: Callable[[], bool]) -> RkllmModel:
+        """Puts the runtime `model` needs, with its licence text, into the package folder and returns the model with its
+        version (the model as it is when its line is not known). A runtime that cannot be had stops the package: the
+        person then knows, and can leave it out."""
+        from orchestrator.utils.download import DownloadError, DownloadStopped
+        from orchestrator.utils.locality import offline_mode
+        wanted = rkllm_runtime.for_model(model)
+        if wanted is None:
+            return model
+        try:
+            kept = rkllm_runtime.fetch(wanted, self._state_dir(), stop=SimpleNamespace(is_set=stop),
+                                       offline=offline_mode(getattr(self.framework, "config", None)))
+        except DownloadStopped:
+            raise DeployError(say("core.deploy.cancelled"), code="failed") from None
+        except rkllm_runtime.RuntimeOffline as e:
+            raise DeployError(said_of(e), code="not_supported",
+                              next=say("core.rkllm.next_runtime")).with_steps("settings.offline_off") from None
+        except (DownloadError, OSError) as e:
+            raise DeployError(say("core.rkllm.not_loaded", version=wanted.version, why=said_of(e)),
+                              next=say("core.rkllm.next_runtime")) from None
+        place = folder / RUNTIME_FOLDER / wanted.version
+        place.mkdir(parents=True)
+        for path in sorted(p for p in kept.iterdir() if p.name in (rkllm_runtime.LICENCE, rkllm_runtime.LIBRARY)):
+            shutil.copyfile(path, place / path.name)
+        return replace(model, runtime=wanted.version)
 
     def _bundle_user_configs(self, dest_dir: Path):
         """Kopiert statische Konfigurationen, aber KEINE Datenbanken."""
@@ -617,7 +655,8 @@ class DeploymentManager:
         (labelled CONTAINER_LABEL) is replaced; a container of that name the framework did not start is never
         removed: deploy.sh stops and says so. Before it loads an image, deploy.sh measures the board's memory and stops
         below 2 GB, with a note from 2 to under 4 GB (Core/docker_offer.py deploy_sh_lines). Before it installs an
-        RKLLM model (`rkllm`), it stops when the board has only a runtime of the other line (Core/rkllm_models.py)."""
+        RKLLM model (`rkllm`), it installs the runtime the package brings, or without one stops when the board has only
+        a runtime of the other line (Core/rkllm_runtime.py)."""
         names = load_names or {}
         q = shlex.quote(str(artifact))
         if model_sha256 is not None and not re.fullmatch(r"[0-9a-f]{64}", model_sha256):
@@ -670,7 +709,7 @@ class DeploymentManager:
         elif str(artifact).lower().endswith(MODEL_SUFFIXES):
             # A model file is data, not a program: install it and say how to run it.
             script.extend([
-                *(rkllm_sh_lines(rkllm) if rkllm is not None else []),
+                *(rkllm_runtime.deploy_sh_lines(rkllm) if rkllm is not None else []),
                 "echo '[2/3] Installing model...'",
                 *_install_model_lines(q, model_sha256, "[3/3] Model installed: "),
             ])
@@ -692,9 +731,7 @@ class DeploymentManager:
                     "fi",
                 ])
             elif rkllm is not None:
-                runtime = f"an RKLLM runtime {rkllm.line}" if rkllm.line else "the RKLLM runtime"
-                script.append(f"echo 'Run it with {runtime} (librkllmrt, rkllm_server_demo or RKLLama) on the "
-                              "RK3588/RK3576.'")
+                script.extend(rkllm_runtime.run_hint_lines(rkllm, q))
         else:
             # Only model files are deployed without Docker; never make an arbitrary artifact executable.
             raise ValueError(say("core.deploy.refused", name=artifact, known=', '.join(MODEL_SUFFIXES)))
@@ -800,11 +837,8 @@ class DeploymentManager:
         from orchestrator.remote.own_account import ACCOUNT
         if user == ACCOUNT and package_carries_images(Path(package)):
             return DeployResult(False, device_state="ok", reason=NO_DOCKER_TEXT.format(account=ACCOUNT))
-        try:
-            refused = board_refusal(package_model(Path(package)), self._state_dir(), host, port)
-        except NotRkllm as e:
-            refused = said_of(e)
-        if refused:   # the model needs the other line of the RKLLM runtime, or is no model at all
+        refused = stored_refusal(Path(package), self._state_dir(), host, port)
+        if refused:   # an NPU model this board's stored probe speaks against, or no model at all
             return DeployResult(False, device_state="ok", reason=refused)
 
         from orchestrator.remote.ssh_config import needs_proxy
@@ -1179,6 +1213,9 @@ class _BoardSession:
         if clock is not None and clock.warning:
             self.lines.append(clock.warning)
         self.device_id = device_id
+        refusal = self._probe_refusal(fh, device_id)
+        if refusal:
+            return self.result(False, device_state="ok", reason=refusal)
         target_dir, continued = self._upload_folder(session, name, sha256)
         self.upload = (target_dir, name, sha256)
         if self.cancel.cancelled:
@@ -1199,6 +1236,34 @@ class _BoardSession:
         self.logger.info("Installing on target...")
         self.on_event(DeployEvent("installing", done=size, total=size))
         return self._install(name, target_dir)
+
+    def _probe_refusal(self, fh, device_id: str) -> Optional[str]:
+        """Why the package's NPU model cannot run on this board, by a hardware probe taken now, before anything is
+        uploaded; None for a model that fits or needs no NPU. The probe only reads; its result is stored as the board's
+        probe, so every later choice (the format, the quantization, the board's own llama.cpp) goes by what the board
+        is today. A probe that fails stops nothing: deploy.sh looks at the board itself."""
+        from orchestrator.Core.npu_fit import package_format
+        if package_format(fh) not in NPU_FORMATS:
+            fh.seek(0)
+            return None
+        from orchestrator.runtime.profile import ProfileStore
+        from orchestrator.runtime.remote_probe import RemoteProbeError, probe_over_ssh, store_address
+        self.logger.info("Probing the board's hardware for a model that runs on the NPU...")
+        try:
+            profile = probe_over_ssh(self._live()).profile
+        except RemoteProbeError as e:
+            self.logger.warning(f"The board's hardware could not be probed before the deploy: {said_of(e)}")
+            fh.seek(0)
+            return None
+        if device_id:
+            try:
+                ProfileStore(self.manager._state_dir()).save_device(device_id, profile,
+                                                                    address=store_address(self.host, self.port))
+            except (OSError, ValueError) as e:
+                self.logger.warning(f"The board's probe could not be stored: {said_of(e)}")
+        refusal = package_refusal(fh, profile)
+        fh.seek(0)   # the upload sends the file from its start
+        return refusal
 
     def _install(self, name: str, target_dir: str) -> DeployResult:
         """Starts the installation once (RemoteSession.run_detached with _install_job: on its own, nohup, nothing

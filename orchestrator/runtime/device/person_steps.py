@@ -889,7 +889,7 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
                  output_dir: Optional[Path] = None, audit: Any = None,
                  remember: Optional[Callable[[Any], Any]] = None,
                  on_step: Callable[[str], None] = lambda _kind: None, chooser: Any = None,
-                 mode: Optional[str] = None) -> BuildDeploy:
+                 mode: Optional[str] = None, runtime: bool = True) -> BuildDeploy:
     """The deploy of a build to a board, one core step for `llmcf deploy run` and the Deployment tab's Deploy and
     Deploy existing package... (the questions, the trust of a new host key, the password and the rendering stay with
     each). The person's step only: no AI-reachable module imports this one (the AI deploys with deploy_to_device).
@@ -897,9 +897,10 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
     1. The package (`on_step("package")`): `package` as it is, else made from `source` (a build folder or a model file)
        for the target `profile` by make_package: `docker` packs the container images (air-gap) under the image name
        of package_docker_config (`containers`: the ones the person chose in the Deployment tab's container table; None:
-       every one, as `llmcf deploy package --docker`), `kv_cache` names the KV cache in the start command, and `cancel` stops it between its
-       steps; written to `output_dir` (None: the configured output folder, package_folder). A package that cannot be
-       made comes back as `package_error`; nothing is deployed then.
+       every one, as `llmcf deploy package --docker`), `kv_cache` names the KV cache in the start command, a `.rkllm`
+       model takes the runtime of its line along unless `runtime` is off, and `cancel` stops it between its steps;
+       written to `output_dir` (None: the configured output folder, package_folder). A package that cannot be made
+       comes back as `package_error`; nothing is deployed then.
     2. The deploy (`on_step("deploy")`): DeploymentManager.deploy_package to `endpoint` as `user` with `credentials`
        (OneTimePassword: the person's one-time password, used for this deploy's logins only and never kept; KeyOnly or
        None: the framework's key), waiting `wait` seconds for a board whose network dropped (None: the deploy's
@@ -926,8 +927,8 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
     A package with Docker images (`docker`, or `package` carrying them) for a board whose stored probe measured less
     than 2 GB of memory is refused before anything is packaged or uploaded (docker_refusal, as `package_error`); a
     board never probed is left to deploy.sh, which measures it there (Core/docker_offer.py). In the same way a
-    `.rkllm` model is refused for a board whose stored probe names a runtime of the other line (rkllm_refusal; a
-    finished package: by the deploy itself)."""
+    model for an NPU is refused for a board whose stored probe speaks against it (npu_refusal; a finished package: by
+    the deploy itself, which also probes the board anew before it uploads such a model)."""
     from orchestrator.Core.deployment_manager import DeployError, make_package, package_carries_images, package_folder
     done = BuildDeploy(package=Path(package) if package is not None else None)
     stop = getattr(cancel, "is_set", None)
@@ -937,15 +938,17 @@ def deploy_build(framework: Any, manager: Any, endpoint: Any, user: str, *, sour
         if refusal is not None:
             done.package_error = refusal
             return done
-    elif done.package is None:
-        refusal = rkllm_refusal(framework, state_dir, source, endpoint, user)
+    if done.package is None:
+        refusal = npu_refusal(framework, state_dir, source, endpoint, user, docker=with_docker, runtime=runtime)
         if refusal is not None:
             done.package_error = refusal
             return done
     if done.package is None:
         on_step("package")
         try:
-            extra = {"containers": containers} if containers is not None else {}
+            extra: Dict[str, Any] = {"containers": containers} if containers is not None else {}
+            if not runtime:
+                extra["runtime"] = False
             done.package = make_package(manager, framework, source, profile, docker,
                                         Path(output_dir) if output_dir is not None else package_folder(framework),
                                         kv_cache=kv_cache, cancelled=stop, **extra)
@@ -1024,18 +1027,32 @@ def _state_folder(framework: Any, state_dir: Any) -> Any:
     return folder or getattr(getattr(framework, "config", None), "user_state_dir", None)
 
 
-def rkllm_refusal(framework: Any, state_dir: Any, source: Any, endpoint: Any, user: str) -> Optional[Exception]:
+def npu_refusal(framework: Any, state_dir: Any, source: Any, endpoint: Any, user: str, *, docker: bool = False,
+                runtime: bool = True) -> Optional[Exception]:
     """Why the build or model file `source` may not go to the board (a DeployError with the step that probes the board
-    again), or None: a `.rkllm` model whose runtime line is not the one the board's stored probe names
-    (Core/rkllm_models.py). A source that cannot be read is left to the packaging, which says why."""
+    again), or None: the board's stored probe shows no NPU or chip the model's format runs on, or, for a `.rkllm`
+    model whose package brings no runtime (`runtime` off), a runtime of the other line (Core/npu_fit.py). With Docker
+    images the container's own runtime counts. A source that cannot be read is left to the packaging, which says
+    why."""
+    from orchestrator.Core import rkllm_runtime
+    from orchestrator.Core.build_formats import NPU_FORMATS
     from orchestrator.Core.deployment_manager import DeployError, package_folder, resolve_model_artifact, \
         resolve_package_source
-    from orchestrator.Core.rkllm_models import board_refusal, file_model
+    from orchestrator.Core.npu_fit import board_profile, model_refusal
+    from orchestrator.Core.rkllm_models import file_model
     try:
-        model = file_model(resolve_model_artifact(resolve_package_source(framework, source, package_folder(framework))))
+        path = resolve_model_artifact(resolve_package_source(framework, source, package_folder(framework)))
+        model = None if docker else file_model(path)
     except (OSError, ValueError, AttributeError, TypeError):
         return None
-    why = board_refusal(model, _state_folder(framework, state_dir), endpoint.host, endpoint.port)
+    fmt = path.suffix.lower().lstrip(".")
+    profile = board_profile(_state_folder(framework, state_dir), endpoint.host, endpoint.port) \
+        if fmt in NPU_FORMATS else None
+    if profile is None:
+        return None
+    if runtime and rkllm_runtime.for_model(model) is not None:
+        model = None   # the package brings the runtime the model needs
+    why = model_refusal(fmt, model, profile)
     if why is None:
         return None
     return DeployError(why, code="not_supported").with_steps(("board.probe", {"host": endpoint.host, "user": user}))

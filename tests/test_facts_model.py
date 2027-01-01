@@ -24,14 +24,15 @@ SECURITY_LEGAL_V3 = frozenset({
     "facts_unknown", "first_build_unconfirmed", "gated_model", "license_restrictive", "license_unknown",
     "pickle_weights", "preflight_error", "signs_as_you", "target_pack_community", "target_unreviewed",
     "untrusted_model_native", "vendor_licence", "vendor_soft_cap_exceeded"})
-# The blockers by their reason code as reviewed for DELEGATION_RULES_VERSION 6: 2 removed transfer_unsupported (the
+# The blockers by their reason code as reviewed for DELEGATION_RULES_VERSION 7: 2 removed transfer_unsupported (the
 # remote mode); 3 added snapshot_no_room (eighth round, answer 2) and named why a board cannot be reached
 # (device_host_down, device_port_closed, device_auth_failed, device_host_key_changed instead of device_unreachable and
 # host_key_changed; N6); 4 added gui_not_open (W4: the GUI tool when no framework window is open); 5 added
 # module_flags_undecided (a module's CMake options outside the allowlist: only the person decides); 6 added
-# runtime_other_line (a model whose RKLLM runtime line is not the board's). A blocker added, removed or given another
+# runtime_other_line (a model whose RKLLM runtime line is not the board's); 7 added model_not_for_board (an NPU model
+# for a board without that NPU or with a chip its format does not run on). A blocker added, removed or given another
 # reason code raises the version.
-BLOCKERS_V6 = {
+BLOCKERS_V7 = {
     "failed": frozenset({"index_stale"}),
     "hardware_unavailable": frozenset({"device_host_down"}),
     "insufficient_resources": frozenset({"disk_full", "snapshot_no_room"}),
@@ -43,8 +44,8 @@ BLOCKERS_V6 = {
         "device_model_unset", "device_not_trusted", "device_port_closed", "file_outside_folders", "gated_no_access",
         "gui_not_open", "host_key_unknown", "ingest_notice_unread", "module_flags_undecided", "no_signing_key",
         "offline_mode", "sandbox_off", "toolchain_missing", "trash_not_yours"}),
-    "not_supported": frozenset({"image_problem", "knowledge_off", "model_unpinned", "no_convertible_weights",
-        "not_gguf", "pack_rejected", "pack_revoked", "runtime_other_line", "size_unknown",
+    "not_supported": frozenset({"image_problem", "knowledge_off", "model_not_for_board", "model_unpinned",
+        "no_convertible_weights", "not_gguf", "pack_rejected", "pack_revoked", "runtime_other_line", "size_unknown",
         "target_revoked", "unsafe_filename"}),
     "permission_denied": frozenset({"setting_loosens"}),
     "unknown_id": frozenset({"artifact_unknown", "file_changed", "pack_unknown", "proposal_missing",
@@ -86,10 +87,10 @@ def test_security_legal_codes_snapshot():
     by_reason = {}
     for code, spec in catalog.BLOCKERS.items():
         by_reason.setdefault(spec.reason_code, set()).add(code)
-    assert by_reason == BLOCKERS_V6, (
-        "a blocker was added, removed or changed its reason code: review it, then update BLOCKERS_V6 and raise "
+    assert by_reason == BLOCKERS_V7, (
+        "a blocker was added, removed or changed its reason code: review it, then update BLOCKERS_V7 and raise "
         "DELEGATION_RULES_VERSION")
-    assert catalog.DELEGATION_RULES_VERSION == 6
+    assert catalog.DELEGATION_RULES_VERSION == 7
     assert {c for c, w in catalog.WARNINGS.items() if w.kind == "legal"} == {
         "gated_model", "base_model_gated", "license_restrictive", "license_unknown", "vendor_licence"}
 

@@ -277,6 +277,11 @@ def _board_findings(result: Preflight, fmt: str, sdk: Any, board: Any, board_nam
     if runtime_key and version:
         runtime = _version(_get(board, runtime_key))
         name = str(getattr(sdk, "runtime_name", "") or "runtime")
+        from orchestrator.Core import rkllm_runtime
+        if runtime_key == rkllm_runtime.RUNTIME_KEY and rkllm_runtime.for_toolkit(version) is not None:
+            # the package brings this runtime in a folder of its own: what the board has does not matter
+            result.checked.append(say("chk.did.runtime_brought", name=name, version=version))
+            return
         if runtime is None:
             result.unchecked.append(say("chk.not.runtime", name=name, board=board_name, toolkit=toolkit,
                                         version=version))

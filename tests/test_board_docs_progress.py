@@ -145,7 +145,7 @@ def test_links_follow_the_probes_vendor_and_the_sdk():
     links = links_for(Profile(NPU_VENDOR="rockchip", RKLLM_RUNTIME_VERSION="1.2.1"))
     assert links and links[0].project == "rkllm_toolkit" and links[0].key == "docs_workflow"
     assert all(link.url.startswith("https://") for link in links)
-    assert vendors_for_sdk("RKLLM / RKNN") == ["rockchip"] and "amd" not in vendors_for_sdk("rockchip")
+    assert vendors_for_sdk("RKLLM-Toolkit / RKNN-Toolkit2") == ["rockchip"] and "amd" not in vendors_for_sdk("rockchip")
     assert {link.vendor for link in links_for(sdk="OpenVINO")} == {"intel"}
     assert links_for(Profile(SUPPORTS_CUDA="ON"))[0].vendor == "nvidia"
     assert links_for(Profile(SOC_VENDOR="unknown-vendor")) == []

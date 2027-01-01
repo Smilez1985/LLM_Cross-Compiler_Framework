@@ -158,19 +158,22 @@ class TestTheBoardForAnNpuFormat:
                                                                                      "0.9.8")
         old = preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk, board_profile=board(driver="0.8.0",
                                                                                               rkllm="1.2.1"))
-        assert codes(old) == ["npu_driver_old", "npu_runtime"] and not old.stopped
+        assert codes(old) == ["npu_driver_old"] and not old.stopped
         assert preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk,
                                board_profile=board(driver="0.9.8", rkllm="2.0.0")).findings == []
 
-    def test_a_board_of_the_other_rkllm_line_gets_that_line_as_the_next_step(self):
-        """A 2.x model does not run with a 1.x runtime: the warning names the line that does; built with it, nothing
-        is left to say."""
+    def test_an_rkllm_model_brings_its_runtime_so_the_boards_own_does_not_matter(self):
+        """The package carries the runtime of the model's line (Core/rkllm_runtime.py), for either line, whatever the
+        board has; a toolkit version no runtime is pinned for is still compared with the board's."""
         sdk = rockchip_sdk("rkllm")
         profile = board(driver="0.9.8", rkllm="1.3.1")
-        newer = preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk, board_profile=profile)
-        assert codes(newer) == ["npu_runtime"] and not newer.stopped and "1.x" in newer.findings[0].next
-        assert preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk.chosen("1.x"),
-                               board_profile=profile).findings == []
+        for line, version in (("2.x", "2.0.0"), ("1.x", "1.3.1")):
+            result = preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk.chosen(line), board_profile=profile)
+            assert result.findings == [] and not result.stopped
+            assert any(f"librkllmrt {version} for this model" in str(line) for line in result.checked)
+        unpinned = preflight.check(fmt="rkllm", board_name="rk3588", sdk=sdk.model_copy(update={"version": "2.9.0"}),
+                                   board_profile=profile)
+        assert codes(unpinned) == ["npu_runtime"] and "1.x" in unpinned.findings[0].next
 
     def test_a_driver_version_that_needs_root_is_not_checked_with_how_to_get_it(self):
         result = preflight.check(fmt="rknn", board_name="rk3588", sdk=rockchip_sdk("rknn"), board_profile=RK3588)

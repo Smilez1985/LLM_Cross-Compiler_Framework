@@ -73,6 +73,12 @@ TEXTS = {
 
         # the containers of a package with Docker images (the "Use Docker Containerization?" group)
         "deploy.containers.component": "Container",
+        "deploy.runtime.box": "Bring the RKLLM runtime along (only for .rkllm models)",
+        "deploy.runtime.tip": "A .rkllm model runs only with an RKLLM runtime of its own line (1.x or 2.x). Ticked, "
+                              "the package brings the matching one from Rockchip, and the board keeps it in a folder "
+                              "of its own beside the models. The runtimes the board already has stay as they are. "
+                              "Untick it when the board has the right one. Packages with Docker images and other "
+                              "models never carry it.",
         "deploy.containers.image": "Image",
         "deploy.containers.access": "Hardware access on the board",
         "deploy.containers.inference": "Inference engine",
@@ -271,6 +277,12 @@ TEXTS = {
         "deploy.existing.title": "Deployment-Paket wählen",
         "deploy.existing.filter": "Deployment-Pakete (*.zip)",
         "deploy.containers.component": "Container",
+        "deploy.runtime.box": "Die RKLLM-Laufzeit mitliefern (nur bei .rkllm-Modellen)",
+        "deploy.runtime.tip": "Ein .rkllm-Modell läuft nur mit einer RKLLM-Laufzeit seiner eigenen Reihe (1.x oder "
+                              "2.x). Mit Haken bringt das Paket die passende von Rockchip mit, und das Board legt sie "
+                              "in einen eigenen Ordner neben den Modellen. Die Laufzeiten, die das Board schon hat, "
+                              "bleiben, wie sie sind. Nimm den Haken weg, wenn das Board die richtige schon hat. "
+                              "Pakete mit Docker-Images und andere Modelle enthalten sie nie.",
         "deploy.containers.image": "Image",
         "deploy.containers.access": "Hardware-Zugriff auf dem Board",
         "deploy.containers.inference": "Inference-Engine",

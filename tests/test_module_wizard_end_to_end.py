@@ -210,8 +210,12 @@ def test_the_wizard_proposes_no_flags_from_the_probe(fw, qapp, monkeypatch):
 def test_the_sdk_comes_from_the_accelerator_keys_of_the_current_probe_schema():
     from orchestrator.Core.module_generator import probe_module_name, probe_sdk
     assert probe_sdk({"SUPPORTS_CUDA": "ON"}) == "CUDA"
-    assert probe_sdk({"SUPPORTS_RKNN": "ON"}) == "RKNN"
-    assert probe_sdk({"SUPPORTS_RKNN": "ON", "RKLLM_RUNTIME_VERSION": "1.2.1"}) == "RKLLM / RKNN"
+    # two toolkits, by the chip: RKLLM runs on no RK3566, whatever library lies on the board
+    for soc in ("rk3588", "rk3588s", "rk3576", "rk3582"):
+        assert probe_sdk({"SUPPORTS_RKNN": "ON", "SOC_MODEL": soc}) == "RKLLM-Toolkit / RKNN-Toolkit2"
+    for soc in ("rk3566", "rk3568", ""):
+        assert probe_sdk({"SUPPORTS_RKNN": "ON", "SOC_MODEL": soc,
+                          "RKLLM_RUNTIME_VERSION": "1.2.1"}) == "RKNN-Toolkit2"
     assert probe_sdk({"SUPPORTS_HAILO": "ON"}) == "Hailo"
     assert probe_sdk({"SUPPORTS_INTEL_NPU": "ON"}) == "OpenVINO"
     assert probe_sdk({"SUPPORTS_NEON": "ON"}) == "None" and probe_sdk(None) == "None"

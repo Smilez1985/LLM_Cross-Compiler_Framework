@@ -121,6 +121,8 @@ TEXTS = {
         "ask.deploy.target": "{target}: trust {trust}",
         "ask.package.disk": "{free} free on the output folder's disk, about {needed} needed",
         "ask.package.images": "{images} (pinned by digest or built on this computer)",
+        "ask.package.runtime": (
+            "{version} from Rockchip ({size}, checked by its sha256), in a folder of its own on the board"),
         "ask.deploy.key": "{type} {fingerprint}, the key you trusted ({via}, {when}); read from the device just now",
         "ask.deploy.on_device": (
             "deploy.sh, written by the framework: checks the package's checksums, then installs the model into the "
@@ -459,6 +461,7 @@ TEXTS = {
         "ask.label.digest": "Digest",
         "ask.label.disk": "Disk",
         "ask.label.docker_images": "Docker images",
+        "ask.label.rkllm_runtime": "RKLLM runtime",
         "ask.label.documentation": "Documentation",
         "ask.label.download": "Download",
         "ask.label.embedding_model": "Embedding model",
@@ -838,6 +841,8 @@ TEXTS = {
         "ask.deploy.target": "{target}: Vertrauen {trust}",
         "ask.package.disk": "{free} frei auf dem Datenträger des Ausgabeordners, etwa {needed} nötig",
         "ask.package.images": "{images} (per Digest festgelegt oder auf diesem Computer gebaut)",
+        "ask.package.runtime": (
+            "{version} von Rockchip ({size}, per sha256 geprüft), auf dem Board in einem eigenen Ordner"),
         "ask.deploy.key":
             "{type} {fingerprint}, der Schlüssel, dem du vertraut hast ({via}, {when}); gerade vom Gerät gelesen",
         "ask.deploy.on_device": (
@@ -1195,6 +1200,7 @@ TEXTS = {
         "ask.label.digest": "Digest",
         "ask.label.disk": "Speicherplatz",
         "ask.label.docker_images": "Docker-Images",
+        "ask.label.rkllm_runtime": "RKLLM-Laufzeit",
         "ask.label.documentation": "Dokumentation",
         "ask.label.download": "Download",
         "ask.label.embedding_model": "Embedding-Modell",

@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Literal, Optional, Sequence, Tuple, Union, get_args
 import yaml
 
+from orchestrator.Core.rockchip_socs import rkllm_soc
 from orchestrator.utils.logging import get_logger
 from orchestrator.utils.helpers import ensure_directory
 from orchestrator.utils.prebuilt_llama import is_prebuilt_llama_image, scan_target_folder
@@ -1121,7 +1122,7 @@ def probe_module_name(profile: Any, targets_dir: Union[Path, Sequence[Path], Non
 
 def probe_sdk(profile: Any) -> str:
     """The SDK proposed for a probe from the accelerator keys of the current probe schema (SUPPORTS_CUDA,
-    SUPPORTS_RKNN with RKLLM_RUNTIME_VERSION, SUPPORTS_HAILO, SUPPORTS_INTEL_NPU); "None" for a CPU-only board."""
+    SUPPORTS_RKNN with the chip, SUPPORTS_HAILO, SUPPORTS_INTEL_NPU); "None" for a CPU-only board."""
     get = getattr(profile, "get", None)
     if not callable(get):
         return "None"
@@ -1129,7 +1130,9 @@ def probe_sdk(profile: Any) -> str:
     if on("SUPPORTS_CUDA"):
         return "CUDA"
     if on("SUPPORTS_RKNN"):
-        return "RKLLM / RKNN" if str(get("RKLLM_RUNTIME_VERSION") or "").strip() else "RKNN"
+        # two toolkits: RKLLM-Toolkit for language models, on the chips RKLLM runs on only, and RKNN-Toolkit2 for vision
+        # and audio models on every one
+        return "RKLLM-Toolkit / RKNN-Toolkit2" if rkllm_soc(str(get("SOC_MODEL") or "")) else "RKNN-Toolkit2"
     if on("SUPPORTS_HAILO"):
         return "Hailo"
     if on("SUPPORTS_INTEL_NPU"):

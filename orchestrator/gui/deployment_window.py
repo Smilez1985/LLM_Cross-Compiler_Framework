@@ -41,7 +41,7 @@ from pathlib import Path
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, 
     QComboBox, QPushButton, QTableWidget, QTableWidgetItem,
-    QGroupBox, QHeaderView, QMessageBox, QListWidget,
+    QCheckBox, QGroupBox, QHeaderView, QMessageBox, QListWidget,
     QProgressBar, QInputDialog, QLineEdit, QListWidgetItem, QSpinBox, QFileDialog
 )
 from PySide6.QtCore import Qt, QThread, Signal
@@ -110,6 +110,7 @@ class DeploymentWorker(QThread):
         self.key = key
         self.trusted = None               # the board's trusted record after a successful deploy
         self.kv_cache = None            # the KV-cache type named in the package's start command
+        self.runtime = True             # a .rkllm model takes its RKLLM runtime along (the window's box)
         self.kv_setting = KV_KEEP       # what the board's deploy settings get: None (automatic), a type, or KV_KEEP
         self.device_id = None           # the board's record after a successful deploy
         self.model_name = None          # the GGUF model the package installed (for the benchmark on the board)
@@ -153,7 +154,7 @@ class DeploymentWorker(QThread):
                                 kv_cache=self.kv_cache, wait=self.wait_seconds, on_event=self.deploy_event.emit,
                                 cancel=self._stop, key=self.key, via="gui", actor="gui",
                                 remember=lambda key: self._remember_device(key=key), on_step=self._on_step,
-                                chooser=self.chooser)
+                                chooser=self.chooser, runtime=self.runtime)
             if done.package_error is not None:
                 # no package made, or a package refused before the upload (Docker on a board below 2 GB)
                 from orchestrator.utils.localization import current_language
@@ -257,8 +258,9 @@ class PackageWorker(QThread):
     packaged = Signal(bool, str)
 
     def __init__(self, framework, source: Path, profile_name: str, docker: bool, folder: Path, kv_cache=None,
-                 containers=None):
+                 containers=None, runtime=True):
         super().__init__()
+        self.runtime = bool(runtime)   # a .rkllm model takes its RKLLM runtime along
         self.framework, self.source, self.profile_name = framework, Path(source), profile_name
         self.docker, self.folder, self.kv_cache = bool(docker), Path(folder), kv_cache
         self.containers = list(containers) if containers is not None else None   # None: every container
@@ -278,7 +280,8 @@ class PackageWorker(QThread):
         try:
             extra = {"containers": self.containers} if self.containers is not None else {}
             self.package = make_package(manager, self.framework, str(self.source), self.profile_name, self.docker,
-                                        self.folder, kv_cache=self.kv_cache, cancelled=self._stop.is_set, **extra)
+                                        self.folder, kv_cache=self.kv_cache, cancelled=self._stop.is_set,
+                                        runtime=self.runtime, **extra)
         except DeployError as e:
             self.packaged.emit(False, "\n\n".join(p for p in (ui_text("deploy.package.failed", reason=error_text(e)),
                                                                next_text(e)) if p))
@@ -458,6 +461,13 @@ class DeploymentWindow(QWidget):
         layout_group.addLayout(layout_kv)
         self.lbl_kv = plain_label(ui_text("device.kv.explain"))
         layout_group.addWidget(self.lbl_kv)
+
+        # A .rkllm model brings the RKLLM runtime of its line (Core/rkllm_runtime.py; `llmcf deploy package --runtime`)
+        self.chk_runtime = QCheckBox(ui_text("deploy.runtime.box"))
+        self.chk_runtime.setObjectName("chk_deploy_runtime")
+        self.chk_runtime.setChecked(True)
+        self.chk_runtime.setToolTip(plain_tooltip(ui_text("deploy.runtime.tip")))
+        layout_group.addWidget(self.chk_runtime)
 
         grp_target.setLayout(layout_group)
         layout.addWidget(grp_target)
@@ -694,6 +704,7 @@ class DeploymentWindow(QWidget):
             port=conn.port, label=conn.label, wait_seconds=conn.wait, package=package, key=getattr(conn, "key", None))
         if package is None:
             self.worker.kv_cache, self.worker.kv_setting = self.kv_choice()
+            self.worker.runtime = self.chk_runtime.isChecked()
         from orchestrator.gui.key_tier_ask import GuiTierChooser
         from orchestrator.gui.worker_relay import worker_relay
         # a board that cannot take the root-owned key line: the person's questions, asked in the GUI thread (as the
@@ -801,7 +812,8 @@ class DeploymentWindow(QWidget):
         self.btn_cancel.setVisible(True)
         self.btn_cancel.setEnabled(True)
         self.package_worker = PackageWorker(self.framework, source, profile_name, docker["use_docker"],
-                                            folder, kv_cache=self.kv_choice()[0], containers=docker.get("containers"))
+                                            folder, kv_cache=self.kv_choice()[0], containers=docker.get("containers"),
+                                            runtime=self.chk_runtime.isChecked())
         self.package_worker.packaged.connect(self._on_packaged)
         self.package_worker.start()
 

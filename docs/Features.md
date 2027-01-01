@@ -618,14 +618,30 @@ Deployment copies a finished build to a board over SSH and installs the model fi
   [self-built runtime](#runtime-on-the-board-self-built-llamacpp) when that is installed on the board (on
   127.0.0.1 with the board's key), otherwise how to deploy it; it never points to a `llama-server` found on the
   board's `PATH`. For RKLLM it names the RKLLM runtime the model needs.
-- **RKLLM models and the board's runtime:** a `.rkllm` model runs only with a runtime (`librkllmrt.so`) of its own
+- **RKLLM models bring their runtime:** a `.rkllm` model runs only with an RKLLM runtime (`librkllmrt.so`) of its own
   major version, 1.x or 2.x. The framework reads the version from the file, for your own builds and for files of
-  others, and compares it with the board's last hardware probe. When they differ, it refuses the model before anything
-  is packaged or uploaded and names both versions; probe the board again after you installed another runtime.
-  `deploy.sh` looks at the board's libraries once more and stops before it installs the model when only the other
-  version is there. `RKLLM_RUNTIME=/folder/librkllmrt.so sh deploy.sh` names a runtime in another folder. A runtime that
-  was not found or names no version (1.0) is only a note, because programs such as RKLLama bring their own. The
-  framework does not deliver the runtime yet.
+  others, loads the matching runtime (1.3.1 or 2.0.0) from Rockchip's repository once, checked against a pinned SHA256,
+  and packs it with its licence. On the board it lies in a folder of its own beside the models,
+  `~/models/rkllm-runtime-<version>`, so 1.x and 2.x work side by side and the runtimes the board already has stay as
+  they are. `deploy.sh` prints the command that starts your program with it (`LD_LIBRARY_PATH=...`).
+  - Leave it out with `--no-runtime` or the box **Bring the RKLLM runtime along** when the board has the right one. The
+    model is then refused when the board's last probe names only the other version, and `deploy.sh` looks at the
+    board's libraries once more; `RKLLM_RUNTIME=/folder/librkllmrt.so sh deploy.sh` names one in another folder. A
+    runtime that was not found or names no version (1.0) is only a note, because programs such as RKLLama bring their
+    own.
+- **The probe decides what fits:** before a `.rkllm` or `.rknn` model is uploaded, the framework probes the board over
+  the same connection and keeps the result as the board's probe. What counts is the kind of model, its purpose and the
+  chip:
+
+  | Model | Purpose | Runs on | Boards |
+  |---|---|---|---|
+  | `.gguf` | language models | CPU | every board |
+  | `.rkllm` | language models | NPU, with the RKLLM runtime | RK3588, RK3576, RK3562, RV1126B |
+  | `.rknn` | vision and audio models, for example YOLO | NPU, with the RKNN runtime (`librknnrt`) | every Rockchip board of the target, the RK3566 and RK3568 too |
+
+  A model for an NPU the board does not have, and an RKLLM model for an RK3566 or RK3568, are refused before anything is
+  uploaded, with the way on: build GGUF, which runs on the CPU there. Nothing is refused on a guess: when the probe
+  fails or does not know the chip, the deploy goes on.
 - **Docker mode** (`--docker`, GUI option): also packs container images and starts them on the board. This mode
   is experimental and not verified in this version. An image goes into a package only when it is pinned by its
   digest (`image_inference_runtime: name@sha256:...`) or was built on this computer (it exists here and was never
@@ -3305,7 +3321,8 @@ with the token's standing approvals, Back to read only). A token is shown once, 
   shown as "device account", never by its name. `create_deploy_package` packages a
   built model (artifact id) for a target's device profile (default: the target it was built for) as a job; the
   output folder's disk must hold twice the model, and `include_docker_images` is refused unless every image is pinned
-  by its digest or built on this computer. Its result has the package id (`pkg_` and 16 hex characters), size and
+  by its digest or built on this computer. An RKLLM model takes its runtime along, which the question names;
+  `include_runtime: false` leaves it out. Its result has the package id (`pkg_` and 16 hex characters), size and
   sha256; a standing approval can cover it only without Docker images. `deploy_to_device` takes only a package id
   and a device id. Before you are asked, the framework reads the device's host key (a key read, no login) and
   refuses an unknown or changed key without writing anything (reason `needs_person`); an unpaired device is refused

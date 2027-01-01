@@ -350,25 +350,26 @@ hardware_targets:
     rkllm_toolkit:
       repo_url: "https://github.com/airockchip/rknn-llm"
       license: "Rockchip's BSD-style licence with a fourth clause on the open-source parts it contains"
-      commit: "release-v1.2.1b1"
+      commit: "release-v2.0.0"   # the line 1.x (release-v1.3.1) is built beside it: targets/Rockchip
       docs_workflow: "https://github.com/airockchip/rknn-llm/blob/main/README.md"
-      docs_api: "https://github.com/airockchip/rknn-llm/blob/main/doc/RKLLM_API_Reference.md"
+      docs_api: "https://github.com/airockchip/rknn-llm/blob/release-v2.0.0/doc/Rockchip_RKLLM_SDK_EN_2.0.0.pdf"
       ai_pull_requests: "not stated"   # no contribution guide; feedback through Rockchip's Redmine (checked 2026-12-03)
       ai_pull_requests_source: "https://github.com/airockchip/rknn-llm"
-      supported_platforms: ["RK3566", "RK3568", "RK3588", "RK3576"]
+      supported_platforms: ["RK3588", "RK3576", "RK3562", "RV1126B"]   # its README; no RK3566 or RK3568
       priority: "CRITICAL"
       integration_status: "ACTIVE"
-      note: "LLM inference on Rockchip NPU. INT8 quantization required."
+      note: "RKLLM-Toolkit (converts language models) and the RKLLM runtime librkllmrt (runs them on the board's NPU)."
     
     rknn_toolkit2:
       repo_url: "https://github.com/airockchip/rknn-toolkit2"
       license: "RKNN SDK License (Rockchip's own agreement; no redistribution)"
-      commit: "v2.0.0-beta0"
-      docs_workflow: "https://github.com/airockchip/rknn-toolkit2/tree/master/doc"
+      commit: "v2.3.2"   # not 2.5.0: it stops while it builds YOLO11 and YOLO26 (docs/recherche/RKNN_Vision.md)
+      docs_workflow: "https://github.com/airockchip/rknn-toolkit2/tree/v2.3.2/doc"
       ai_pull_requests: "not stated"   # no contribution guide (checked 2026-12-03)
       ai_pull_requests_source: "https://github.com/airockchip/rknn-toolkit2"
-      docs_quantization: "https://github.com/airockchip/rknn-toolkit2/blob/master/doc/02_Rockchip_RKNPU_API_Reference_RKNN_API_V2.0.0beta0_EN.pdf"
-      note: "Vision/general models on Rockchip NPU. Quantization toolkit."
+      docs_quantization: "https://github.com/airockchip/rknn-toolkit2/blob/v2.3.2/doc/02_Rockchip_RKNPU_User_Guide_RKNN_SDK_V2.3.2_EN.pdf"
+      supported_platforms: ["RK3588", "RK3576", "RK3566", "RK3568", "RK3562", "RV1103", "RV1106", "RV1126B", "RK2118"]
+      note: "RKNN-Toolkit2 (converts vision and audio models) and the RKNN runtime librknnrt (runs them on the board)."
     
     rknn_model_zoo:
       repo_url: "https://github.com/airockchip/rknn_model_zoo"

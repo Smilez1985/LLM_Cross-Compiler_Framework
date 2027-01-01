@@ -662,15 +662,31 @@ Das Deployment kopiert einen fertigen Build per SSH auf ein Board und installier
   installiert ist (auf 127.0.0.1 mit dem Schlüssel des Boards), sonst, wie du sie deployst; auf einen
   `llama-server` aus dem `PATH` des Boards verweist es nie. Für RKLLM nennt es die Laufzeit, die das
   Modell braucht.
-- **RKLLM-Modelle und die Laufzeit des Boards:** Ein `.rkllm`-Modell läuft nur mit einer Laufzeit (`librkllmrt.so`)
-  seiner eigenen Hauptversion, 1.x oder 2.x. Das Framework liest die Version aus der Datei, bei eigenen Builds und bei
-  fremden Dateien, und vergleicht sie mit der letzten Hardware-Probe des Boards. Passen sie nicht zusammen, lehnt es das
-  Modell ab, bevor etwas gepackt oder hochgeladen wird, und nennt beide Versionen; hast du eine andere Laufzeit
-  installiert, lies das Board neu aus. `deploy.sh` sieht sich die Bibliotheken des Boards noch einmal an und hält an,
-  bevor es das Modell installiert, wenn nur die andere Version da ist. `RKLLM_RUNTIME=/ordner/librkllmrt.so sh deploy.sh`
-  nennt eine Laufzeit in einem anderen Ordner. Eine Laufzeit, die nicht gefunden wurde oder keine Version nennt (1.0),
-  ist nur ein Hinweis, weil Programme wie RKLLama ihre eigene mitbringen. Die Laufzeit selbst liefert das Framework noch
-  nicht aus.
+- **RKLLM-Modelle bringen ihre Laufzeit mit:** Ein `.rkllm`-Modell läuft nur mit einer RKLLM-Laufzeit
+  (`librkllmrt.so`) seiner eigenen Hauptversion, 1.x oder 2.x. Das Framework liest die Version aus der Datei, bei eigenen
+  Builds und bei fremden Dateien, lädt die passende Laufzeit (1.3.1 oder 2.0.0) einmal aus Rockchips Repository, geprüft
+  gegen eine festgelegte SHA256, und packt sie mit ihrer Lizenz ein. Auf dem Board liegt sie in einem eigenen Ordner
+  neben den Modellen, `~/models/rkllm-runtime-<Version>`. So arbeiten 1.x und 2.x nebeneinander, und die Laufzeiten, die
+  das Board schon hat, bleiben, wie sie sind. `deploy.sh` zeigt den Befehl, der dein Programm damit startet
+  (`LD_LIBRARY_PATH=...`).
+  - Hat das Board die richtige schon, lass sie mit `--no-runtime` oder dem Feld **Die RKLLM-Laufzeit mitliefern** weg.
+    Dann wird das Modell abgelehnt, wenn die letzte Probe des Boards nur die andere Version nennt, und `deploy.sh` sieht
+    sich die Bibliotheken des Boards noch einmal an; `RKLLM_RUNTIME=/ordner/librkllmrt.so sh deploy.sh` nennt eine in
+    einem anderen Ordner. Eine Laufzeit, die nicht gefunden wurde oder keine Version nennt (1.0), ist nur ein Hinweis,
+    weil Programme wie RKLLama ihre eigene mitbringen.
+- **Die Probe entscheidet, was passt:** Bevor ein `.rkllm`- oder `.rknn`-Modell hochgeladen wird, liest das Framework das
+  Board über dieselbe Verbindung aus und behält das Ergebnis als Probe des Boards. Es zählen die Art des Modells, sein
+  Zweck und der Chip:
+
+  | Modell | Zweck | Läuft auf | Boards |
+  |---|---|---|---|
+  | `.gguf` | Sprachmodelle | CPU | jedes Board |
+  | `.rkllm` | Sprachmodelle | NPU, mit der RKLLM-Laufzeit | RK3588, RK3576, RK3562, RV1126B |
+  | `.rknn` | Modelle für Bild und Ton, zum Beispiel YOLO | NPU, mit der RKNN-Laufzeit (`librknnrt`) | jedes Rockchip-Board des Targets, auch RK3566 und RK3568 |
+
+  Ein Modell für eine NPU, die das Board nicht hat, und ein RKLLM-Modell für einen RK3566 oder RK3568 werden abgelehnt,
+  bevor etwas hochgeladen wird, mit dem Weg weiter: als GGUF bauen, das läuft dort auf der CPU. Auf Verdacht wird nichts
+  abgelehnt: Scheitert die Probe oder kennt sie den Chip nicht, geht das Deployment weiter.
 - **Docker-Modus** (`--docker`, Option in der GUI): packt zusätzlich Container-Images ein und startet sie auf dem
   Board. Dieser Modus ist experimentell und in dieser Version nicht geprüft. Ein Image kommt nur ins Paket, wenn es
   per Digest festgelegt ist (`image_inference_runtime: name@sha256:...`) oder auf diesem Rechner gebaut wurde (es
@@ -3652,7 +3668,8 @@ wurde.
   `create_deploy_package` paketiert ein gebautes Modell (Artefakt-ID) für das Geräteprofil eines Targets (Standard:
   das Target, für das es gebaut wurde) als Job; die Platte des Ausgabeordners muss das Doppelte des Modells fassen,
   und `include_docker_images` wird abgelehnt, solange nicht jedes Image per Digest
-  festgelegt oder auf diesem Rechner gebaut ist. Das Ergebnis enthält die Paket-ID (`pkg_` und 16 Hex-Zeichen), Größe
+  festgelegt oder auf diesem Rechner gebaut ist. Ein RKLLM-Modell nimmt seine Laufzeit mit, die Frage nennt sie;
+  `include_runtime: false` lässt sie weg. Das Ergebnis enthält die Paket-ID (`pkg_` und 16 Hex-Zeichen), Größe
   und sha256; eine Daueranfrage kann es nur ohne Docker-Images abdecken. `deploy_to_device` nimmt nur eine Paket-ID und
   eine Geräte-ID. Bevor du gefragt wirst, liest das Framework den Host-Schlüssel des Geräts (nur das Lesen des
   Schlüssels, keine Anmeldung) und lehnt einen unbekannten oder geänderten Schlüssel ab, ohne etwas zu schreiben

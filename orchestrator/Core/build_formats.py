@@ -15,13 +15,14 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, Tuple
 
+from orchestrator.Core.rockchip_socs import rkllm_soc
 from orchestrator.utils.said import say
 
 
 class ModelFormat(Enum):
     HUGGINGFACE = "hf"
     GGUF = "gguf"
-    RKLLM = "rkllm"          # Rockchip NPU LLM (RK3588/RK3576)
+    RKLLM = "rkllm"          # Rockchip NPU, language models (Core/rockchip_socs.py)
     ONNX = "onnx"
     TENSORFLOW_LITE = "tflite"
     PYTORCH_MOBILE = "pytorch_mobile"
@@ -167,12 +168,10 @@ def format_problem(fmt: Optional[str], found: Iterable[TargetFormats], target: s
 # release-v2.0.0, rkllm-toolkit/packages); the README's "Support Platform" lists the RK3588, RK3576, RK3562 and
 # RV1126B series, not the RK3566 or RK3568. rknn-toolkit2 ships x86_64 and arm64 wheels (rknn-toolkit2/packages/x86_64
 # and /arm64; on PyPI, 2.3.2 has manylinux x86_64 and aarch64 wheels), so RKNN converts natively on an ARM build
-# computer.
+# computer. The target stays at 2.3.2: 2.5.0 stops while it builds YOLO11 and YOLO26 (docs/recherche/RKNN_Vision.md).
 
 # Format -> the NPU vendor whose NPU runs it (NPU_VENDOR of the probe schema)
 NPU_FORMATS = {"rkllm": "rockchip", "rknn": "rockchip"}
-# The SoCs RKLLM-Toolkit converts for (the same in 1.3.1 and 2.0.0)
-RKLLM_SOCS = ("rk3588", "rk3576", "rk3562", "rv1126b")
 # Format -> (the one build-computer architecture its toolkit has wheels for, the text key that says so)
 SINGLE_ARCH_FORMATS = {"rkllm": ("x86_64", "chk.format.rkllm_wheels")}
 _MACHINES = {"x86_64": "x86_64", "amd64": "x86_64", "x64": "x86_64", "aarch64": "arm64", "arm64": "arm64"}
@@ -226,7 +225,7 @@ def format_refusal(fmt: Optional[str], *, profile: Any = None, board: Optional[s
         return (say("chk.format.no_npu", vendor=vendor.title(), format=label))
     if fid == "rkllm":
         soc = _soc_of(profile, board)
-        if soc and soc not in RKLLM_SOCS:
+        if soc and not rkllm_soc(soc):
             return (say("chk.format.soc", soc=soc.upper()))
     single = SINGLE_ARCH_FORMATS.get(fid)
     if single and host_arch and host_arch != single[0]:

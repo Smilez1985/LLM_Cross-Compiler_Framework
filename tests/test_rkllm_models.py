@@ -16,6 +16,7 @@ import pytest
 
 from orchestrator.Core import rkllm_models
 from test_board_bundle import DEVICE, _profile
+from test_build_probe import RK3588
 from test_docker_offer import ADDRESS, Manager
 
 POSIX = pytest.mark.skipif(os.name == "nt", reason="the board's scripts run on a POSIX system")
@@ -131,7 +132,9 @@ def test_the_probe_and_the_rule_search_the_same_folders_and_library():
 
 def _stored(state: Path, runtime, address: str = ADDRESS) -> None:
     from orchestrator.runtime.profile import ProfileStore
-    ProfileStore(state).save_device(DEVICE, _profile(RKLLM_RUNTIME_VERSION=runtime), label="ROCK 5B", address=address)
+    from test_preflight import changed
+    ProfileStore(state).save_device(DEVICE, changed(RK3588, RKLLM_RUNTIME_VERSION=runtime), label="ROCK 5B",
+                                    address=address)
 
 
 def _deploy(tmp_path: Path, manager, port: int = 22, **how):
@@ -149,14 +152,14 @@ def test_a_build_of_the_other_line_is_refused_before_it_is_packaged(tmp_path, po
     model = tmp_path / "m.rkllm"
     model.write_bytes(model_bytes(4))
     manager = Manager()
-    done = _deploy(tmp_path, manager, port, source=str(model), profile="Rockchip")
+    done = _deploy(tmp_path, manager, port, source=str(model), profile="Rockchip", runtime=False)
     assert manager.made == [] and manager.deployed == []
     assert "needs an RKLLM runtime 2.x" in str(done.package_error) and "1.3.1" in str(done.package_error)
     assert getattr(done.package_error, "code") == "not_supported"
     (step,) = steps_of(done.package_error)
     assert (step.id, dict(step.values)) == ("board.probe", {"host": ADDRESS, "user": "radxa"})
     model.write_bytes(model_bytes(3))   # the board's own line goes on
-    done = _deploy(tmp_path, manager, port, source=str(model), profile="Rockchip")
+    done = _deploy(tmp_path, manager, port, source=str(model), profile="Rockchip", runtime=False)
     assert done.package_error is None and len(manager.made) == len(manager.deployed) == 1
 
 

@@ -10864,11 +10864,14 @@ def list_artifacts(ctx: FrameworkContext):
 @click.option('--profile', required=True, help="Target Hardware Profile (from targets/profiles)")
 @click.option('--docker/--no-docker', default=False, help="Include Docker images (Air-Gap); deploy.sh refuses them "
               "on a board below 2 GB of memory")
+@click.option('--runtime/--no-runtime', default=True, show_default=True, help="For a .rkllm model: bring Rockchip's "
+              "RKLLM runtime of the model's line along; deploy.sh puts it into a folder of its own and leaves the "
+              "board's runtimes alone")
 @pass_context
-def create_package(ctx: FrameworkContext, artifact_name, profile, docker):
+def create_package(ctx: FrameworkContext, artifact_name, profile, docker, runtime):
     """
     Create a deployment ZIP package.
-    Includes artifact, generated deploy.sh, checksums, and optional Docker images.
+    Includes artifact, generated deploy.sh, checksums, for a .rkllm model its RKLLM runtime, and optional Docker images.
     """
     ctx.require_framework()
     dep_mgr = ctx.deployment_manager
@@ -10882,7 +10885,8 @@ def create_package(ctx: FrameworkContext, artifact_name, profile, docker):
     from orchestrator.Core.deployment_manager import DeployError, make_package
     try:
         with console.status(f"Generiere Paket für {artifact_name}...", spinner="dots"):
-            pkg_path = make_package(dep_mgr, ctx.framework_manager, artifact_name, profile, docker, output_dir)
+            pkg_path = make_package(dep_mgr, ctx.framework_manager, artifact_name, profile, docker, output_dir,
+                                    runtime=runtime)
     except DeployError as e:
         console.print(f"[bold red]Package generation failed: {escape(str(e))}[/bold red]")
         if e.next:

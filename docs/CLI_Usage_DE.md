@@ -983,7 +983,7 @@ Target ohne Capabilities-Block wird ungeprüft gebaut.
 | `--preload DATEI` | Offline: das Archiv des [Preloads des Builds](#build-preload), vor dem Build geprüft und aufgenommen. Ohne die Option schreibt ein Offline-Build, dessen Image nicht hier ist und dem Quellen fehlen, die Preload-Skripte und fragt im Terminal nach dem Pfad des Archivs; ohne Terminal hält er mit den Schritten an (Exit 2). |
 | `--imatrix-file PFAD\|hf:BESITZER/NAME/DATEI` | Eine vorgegebene Importance Matrix (GGUF), statt eine zu berechnen: eine Datei im GGUF- oder `.dat`-Format von llama-imatrix (höchstens 2 GiB) oder eine Hugging-Face-Datei als `hf:besitzer/name/pfad/im/repository`, vom geprüften Downloader des Frameworks zu dem Commit geladen, den er auflöst, mit geprüfter sha256 (nur online). Sie wird vor dem Build geprüft und in den Ordner des Builds kopiert; die Convert-Stufe vergleicht ihre Tensornamen mit denen des Modells und hält mit dem Grund an, wenn sie weniger als die Hälfte der Gewichtsmatrizen des Modells abdeckt (die Matrix eines anderen Modells). Sie schaltet die Importance Matrix ein. |
 | `--tensor-type MUSTER=TYP` | Ein Typ je Tensor für llama-quantize (wiederholbar oder durch Kommas getrennt): ein regulärer Ausdruck auf dem Namen des Tensors (der erste Treffer gilt) und ein ggml-Typ, z. B. `ffn_down=q6_k`; `output=TYP` und `token_embd=TYP` sind die eigenen Optionen `--output-tensor-type` und `--token-embedding-type` des Quantisierers. Nur für einen Typ, den llama-quantize macht (nicht F16, BF16, F32 oder Q8_0); höchstens 32 Einträge. Die Speicherschätzung zählt sie; `build_info.json`, die Prüfung auf gleiche Builds und ein Rezept aus dem Build (Format 3) tragen sie. Miss ein solches Rezept zuerst mit [`build tune start --candidate`](#build-tune). |
-| `--toolkit REIHE` | Die Versionsreihe des Toolkits, wo das Target mehr als eine hat: bei `rkllm` `2.x` (RKLLM-Toolkit 2.0.0, der Standard) oder `1.x` (1.3.1). Ein `.rkllm`-Modell läuft nur mit einer Laufzeit (`librkllmrt`) seiner eigenen Reihe, nimm also die Reihe der Laufzeit auf deinem Board. Die Typen richten sich danach: `w4a8` und `w4a16` gibt es auf dem RK3588 nur mit 2.x. Datei und Ordner des fertigen Modells nennen die Reihe (`rkllm2`). Mit `--recipe` ändert die Option die Reihe des Rezepts. |
+| `--toolkit REIHE` | Die Versionsreihe des Toolkits, wo das Target mehr als eine hat: bei `rkllm` `2.x` (RKLLM-Toolkit 2.0.0, der Standard) oder `1.x` (1.3.1). Ein `.rkllm`-Modell läuft nur mit einer Laufzeit (`librkllmrt`) seiner eigenen Reihe; `deploy package` liefert sie mit, nimm 1.x also nur, wenn dein eigenes Programm es braucht. Die Typen richten sich danach: `w4a8` und `w4a16` gibt es auf dem RK3588 nur mit 2.x. Datei und Ordner des fertigen Modells nennen die Reihe (`rkllm2`). Mit `--recipe` ändert die Option die Reihe des Rezepts. |
 | `--accept-resource-risk` | Dein Ja zu einem Build, für den Platte oder Speicher dieses Computers nach der Prüfung vor dem Build nicht reichen (er kann spät scheitern oder auslagern). Am Terminal ohne die Option wirst du gefragt „Trotzdem bauen?“ (Nein ist die Vorgabe); ohne Terminal und ohne die Option startet nichts (Exit 2). |
 
 Verhalten:
@@ -1139,8 +1139,8 @@ das, was sie sagen kann:
   neueste Probe eines Boards dieses SoC) mit dem, was das Toolkit des Formats braucht (der `sdk:`-Eintrag des Formats
   in den Fähigkeiten des Targets). Rockchip RKNN: ein Treiber unter 0.9.2 hält den Build an, unter 0.9.8 ist er eine
   Warnung, ein `librknnrt`, der älter als RKNN-Toolkit2 2.3.2 ist, ist eine Warnung; RKLLM: ein Treiber unter
-  0.9.8 ist eine Warnung, ebenso ein `librkllmrt`, der älter als das gewählte Toolkit ist oder zu seiner anderen Reihe
-  gehört (der nächste Schritt nennt dann die Reihe, die zum Board passt, `--toolkit 1.x`).
+  0.9.8 ist eine Warnung. Die `librkllmrt` des Boards wird nicht verglichen, weil das Deployment die mitbringt, die das
+  Modell braucht.
 
 Ein Wert, den eine Probe nicht hat (die Treiberversion braucht root auf dem Board: führe die Probe dort mit sudo aus;
 keine Probe des Boards; dieser Computer nicht geprüft), steht unter „Not checked“, nie geraten. Exit-Code 0, wenn sie
@@ -1572,7 +1572,7 @@ Pfad); **Refresh** liest sie neu.
 ### deploy package
 
 ```
-llm-cli deploy package ARTIFACT_NAME --profile PROFIL [--docker|--no-docker]
+llm-cli deploy package ARTIFACT_NAME --profile PROFIL [--docker|--no-docker] [--runtime|--no-runtime]
 ```
 
 Erstellt eine ZIP-Datei für das Board: die Modelldatei, Manifest und Model Card des Builds, ein erzeugtes
@@ -1584,6 +1584,7 @@ geschrieben.
 | `ARTIFACT_NAME` | Ein Build-Ordner, wie ihn `list-artifacts` zeigt (relativ zum Ausgabeordner oder zum Build-Ordner des Frameworks), oder ein beliebiger vorhandener Pfad zu einem Build-Ordner oder einer Modelldatei. |
 | `--profile TEXT` | **Pflicht.** Das Target, z. B. `Rockchip` (für Geräteoptionen im Docker-Modus). |
 | `--docker / --no-docker` | Zusätzlich Container-Images einpacken (Standard aus). Experimentell und in dieser Version nicht geprüft; für eine Modelldatei aus lassen. Das Image (`image_inference_runtime`; ein Paket enthält nie die Wissensdatenbank) muss per Digest festgelegt sein (`name@sha256:...`) oder auf diesem Rechner gebaut worden sein; ein gezogenes Image, das nur über ein Tag benannt ist, wird mit Grund abgelehnt, und ebenso das voreingestellte `llm-framework/inference:local` (ein lokaler Name), bis du es hier gebaut hast. Ein fehlgeschlagener Image-Export bricht das Paket ab. Ein Board läuft bare metal: `deploy.sh` misst den Arbeitsspeicher des Boards, bevor es ein Image lädt, bricht unter 2 GB mit Grund ab und weist von 2 bis unter 4 GB auf knappen Speicher hin; Docker wird auf einem Board nie empfohlen. |
+| `--runtime / --no-runtime` | Bei einem `.rkllm`-Modell: auch die RKLLM-Laufzeit seiner Version einpacken, 1.3.1 oder 2.0.0 (Standard an). Sie wird einmal von Rockchip geladen und bleibt dann auf diesem Computer. Lass sie weg, wenn das Board schon eine passende hat. Andere Modelle und Docker-Pakete enthalten keine. [So geht es auf dem Board](Features_DE.md#übertragen-auf-das-board-deployment). |
 
 Ohne Docker werden nur Modelldateien übertragen; Builds mit mehreren Gewichtsdateien werden abgelehnt. Ein Paket,
 das nicht erstellt werden kann, gibt den Grund aus und endet mit 1; das ZIP wird unter einem vorläufigen Namen

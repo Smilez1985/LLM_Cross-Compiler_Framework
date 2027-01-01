@@ -53,8 +53,8 @@ Ausgabeformaten:
 | Format | Läuft auf | Boards | Typischer Einsatz |
 |---|---|---|---|
 | GGUF (llama.cpp) | CPU | alle vier | Chat-Modelle auf jedem Board |
-| RKLLM | NPU | RK3588, RK3576 | Chat-Modelle auf dem Neuroprozessor |
-| RKNN | NPU | alle vier | ONNX-Modelle für Bild und Ton |
+| RKLLM | NPU | RK3588, RK3576 | Sprachmodelle; umgewandelt vom RKLLM-Toolkit, ausgeführt von der RKLLM-Laufzeit `librkllmrt` |
+| RKNN | NPU | alle vier | Modelle für Bild und Ton (ONNX); umgewandelt vom RKNN-Toolkit2, ausgeführt von der RKNN-Laufzeit `librknnrt` |
 
 `llm-cli` ist der Konsolenbefehl aus `pyproject.toml`. Wenn er nicht im PATH liegt, rufst du im Installationsordner
 stattdessen `python -m orchestrator.cli` auf; die Optionen sind dieselben.
@@ -6997,7 +6997,30 @@ Beim Bau des Erkennens und der Prüfungen unter demselben Mandat festgelegt:
   Laufzeit des Containers.
 - Eine Datei, die auf `.rkllm` endet, aber nicht den Kopf eines RKLLM-Modells hat, wird nicht gepackt.
 
-In dieser Reihenfolge: der Build (fertig), das Erkennen und die Prüfungen (fertig), dann die Laufzeiten auf dem Board. Ein
+Beim Bau der Laufzeit auf dem Board unter demselben Mandat festgelegt:
+
+- Ein Paket mit einem `.rkllm`-Modell bringt die Laufzeit seiner Reihe mit: 1.3.1 oder 2.0.0, festgelegt auf Commit, Größe
+  und SHA256, beim Verpacken geladen und auf diesem Computer behalten, mit Rockchips Lizenz, die das Weitergeben mit
+  ihrem Vermerk erlaubt. Die Person kann sie weglassen. Ein Modell mit unbekannter Zahl bringt keine mit.
+- Auf dem Board liegt sie neben den Modellen in `rkllm-runtime-<Version>`, egal was das Board schon hat; in einen
+  Systemordner wird nichts geschrieben. Ohne den 64-Bit-ARM-Loader oder mit genanntem `RKLLM_RUNTIME` prüft `deploy.sh`
+  wie bisher die Bibliotheken des Boards. Die Prüfung vor dem Build vergleicht die RKLLM-Laufzeit des Boards deshalb
+  nicht mehr.
+- Der Maintainer wollte, dass die Hardware-Probe zuerst kommt und sich aus Modell, Zweck und Hardware ergibt, wo ein
+  Modell läuft. Das Deployment liest das Board über seine eigene Sitzung aus, bevor es ein Modell für die NPU hochlädt,
+  und speichert das Ergebnis. GGUF läuft auf der CPU jedes Boards, RKLLM auf der NPU von RK3588, RK3576, RK3562 und
+  RV1126B, RKNN für Bild und Ton auf der NPU jedes Rockchip-Chips des Targets. Ein RK3566 und ein RK3568 führen ein
+  Sprachmodell auf der CPU aus.
+- Ein Modell, das nicht passt, wird mit dem Weg weiter abgelehnt, bei einer KI mit dem Code `model_not_for_board`. Eine
+  Probe, die scheitert oder keinen Chip nennt, lehnt nichts ab. Die Mali-GPU steht hier nicht zur Wahl, bis
+  eine Messung auf einem Board zeigt, dass sie schneller als die CPU ist.
+- RKLLM-Toolkit, RKLLM-Laufzeit, RKNN-Toolkit2 und RKNN-Laufzeit sind vier Produkte und werden überall getrennt genannt.
+  Die Liste der Chips für RKLLM steht in einem Modul; Varianten mit Buchstaben (RK3588S) und der RK3582 zählen als der
+  Chip, der sie sind. Der Quellenkatalog hatte RK3566 und RK3568 für RKLLM genannt.
+- Das RKNN-Toolkit2 bleibt bei 2.3.2, obwohl 2.5.0 erschienen ist: 2.5.0 bricht beim Bauen von YOLO11 und YOLO26 ab
+  ([Recherche](recherche/RKNN_Vision_DE.md)). Die RKNN-Laufzeit auf dem Board ist 2.5.0; sie lädt Modelle von 2.3.2.
+
+In dieser Reihenfolge: der Build (fertig), das Erkennen und die Prüfungen (fertig), die Laufzeiten auf dem Board (fertig). Ein
 `.rkllm`-Modell als Engine des Boards auszuführen, mit Anmeldung wie bei den anderen, ist ein eigener Schritt, weil
 Rockchips Server keine hat.
 
@@ -7069,7 +7092,8 @@ Was jede veröffentlichte Version enthält, steht im [Changelog](../CHANGELOG_DE
 | Importance-Matrix (IMatrix) | Auf Beispieltext berechnete Statistik, die dem Quantisierer sagt, welche Gewichte am wichtigsten sind; nötig für Typen mit sehr wenigen Bits. |
 | Kalibriertext / Datensatz | Der Beispieltext (oder die Beispieleingaben) für eine Importance-Matrix oder für die NPU-Quantisierung. |
 | NPU | Neural Processing Unit, ein Chipteil für KI-Aufgaben, etwa im RK3588. |
-| RKLLM / RKNN | Die Modellformate von Rockchip für seine NPU: RKLLM für Sprachmodelle, RKNN für andere (ONNX-)Modelle. |
+| RKLLM | Rockchips Format für Sprachmodelle auf seiner NPU. Das RKLLM-Toolkit wandelt auf einem PC um, die RKLLM-Laufzeit (`librkllmrt`) führt das Modell auf dem Board aus. Nicht für RK3566 und RK3568. |
+| RKNN | Rockchips Format für andere Modelle auf seiner NPU, vor allem für Bilder. Das RKNN-Toolkit2 wandelt auf einem PC um, die RKNN-Laufzeit (`librknnrt`) führt das Modell auf dem Board aus. Toolkits und Laufzeiten von RKLLM und RKNN sind getrennt und ersetzen einander nie. |
 | Target / Board | Ein Target ist eine Hardware-Familie mit eigenem Werkzeug-Image (hier: Rockchip); ein Board ist ein Chip darin (etwa RK3566). |
 | Build-Container-Image | Das Docker-Image mit der Werkzeugkette eines Targets (Compiler, Konverter, llama.cpp-Werkzeuge), in dem seine Build-Stufen auf dem Build-Rechner laufen; gebaut aus dem Dockerfile des Targets, mit seinem Target und seinen Eingaben gelabelt. Es geht nie aufs Board. |
 | Target-Artefakt / Paket / Bündel | Was ein Build für das Board erzeugt und was deployt wird: die Modelldateien mit ihrem Manifest (Target-Artefakt), das Golden-ZIP oder Laufzeitpaket (Paket) und das Bündel, das mehrere Komponenten zusammenfasst. |

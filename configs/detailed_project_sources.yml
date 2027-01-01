@@ -655,24 +655,24 @@ knowledge_ingestion:
 rockchip_npu:
   rkllm_toolkit:
     repo_url: "https://github.com/airockchip/rknn-llm"
-    commit: "release-v1.2.1b1"
+    commit: "release-v2.0.0"
     docs_workflow: "https://github.com/airockchip/rknn-llm/blob/main/README.md"
-    docs_api: "https://github.com/airockchip/rknn-llm/blob/main/doc/RKLLM_API_Reference.md"
+    docs_api: "https://github.com/airockchip/rknn-llm/blob/release-v2.0.0/doc/Rockchip_RKLLM_SDK_EN_2.0.0.pdf"
     
-    platforms:
-      - "RK3566"
-      - "RK3568"
+    platforms:   # its README; no RK3566 or RK3568
       - "RK3588"
       - "RK3576"
+      - "RK3562"
+      - "RV1126B"
     
-    quantization: "INT8 (NPU optimized)"
+    quantization: "8-bit and 4-bit types by chip (targets/Rockchip/target.yml)"
     use_case: "LLM inference on Rockchip NPU"
   
   rknn_toolkit2:
     repo_url: "https://github.com/airockchip/rknn-toolkit2"
-    commit: "v2.0.0-beta0"
-    docs_workflow: "https://github.com/airockchip/rknn-toolkit2/tree/master/doc"
-    docs_quantization: "https://github.com/airockchip/rknn-toolkit2/blob/master/doc/02_Rockchip_RKNPU_API_Reference_RKNN_API_V2.0.0beta0_EN.pdf"
+    commit: "v2.3.2"
+    docs_workflow: "https://github.com/airockchip/rknn-toolkit2/tree/v2.3.2/doc"
+    docs_quantization: "https://github.com/airockchip/rknn-toolkit2/blob/v2.3.2/doc/02_Rockchip_RKNPU_User_Guide_RKNN_SDK_V2.3.2_EN.pdf"
     use_case: "Vision/general models on Rockchip NPU"
   
   rknn_model_zoo:

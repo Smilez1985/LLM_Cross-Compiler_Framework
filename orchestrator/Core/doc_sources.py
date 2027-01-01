@@ -26,6 +26,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import yaml
 
+from orchestrator.Core.rockchip_socs import rkllm_soc
+
 CATALOGUE = Path(__file__).resolve().parents[2] / "configs" / "project_sources.yml"
 MAX_LINKS = 12
 
@@ -86,7 +88,7 @@ def load_catalogue(path: Path = CATALOGUE) -> Dict[str, Tuple[DocLink, ...]]:
 
 
 def vendors_for_sdk(text: str) -> List[str]:
-    """The catalogue vendors an SDK or toolkit name points to ('RKLLM / RKNN' -> rockchip)."""
+    """The catalogue vendors an SDK or toolkit name points to ('RKNN-Toolkit2' -> rockchip)."""
     low = str(text or "").lower()
     # a word at the start of a word only: 'hip' is AMD's, never the end of 'rockchip'
     return list(dict.fromkeys(vendor for word, vendor in SDK_VENDORS
@@ -118,9 +120,9 @@ def vendors_for_probe(profile: Any) -> List[str]:
 def _first_projects(vendor: str, profile: Any) -> Sequence[str]:
     first = list(FIRST_PROJECTS.get(vendor, ()))
     get = getattr(profile, "get", None)
-    if vendor == "rockchip" and callable(get) and not get("RKLLM_RUNTIME_VERSION") and \
+    if vendor == "rockchip" and callable(get) and not rkllm_soc(str(get("SOC_MODEL") or "")) and \
             str(get("SUPPORTS_RKNN") or "").upper() == "ON":
-        first.reverse()   # RKNN runtime only: the vision toolkit first
+        first.reverse()   # a chip RKLLM does not run on: the toolkit for vision models first
     return first
 
 

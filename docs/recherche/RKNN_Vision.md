@@ -1,4 +1,4 @@
-Version 3.4.0 · Last updated 2026-11-09
+Version 3.4.0 · Last updated 2027-01-01
 
 # RKNN vision research
 
@@ -68,6 +68,17 @@ shown, or taken from the board vendor's package.
   `/sys/kernel/debug/rknpu/version` (root), `/proc/rknpu/version` (RV110x) or `dmesg` [2].
 - On the Radxa Zero 3W the NPU is first enabled with `rsetup` → Overlays → "Enable NPU" and a reboot [9].
 - The aarch64 runtime needs glibc 2.17 and libstdc++ (GLIBCXX 3.4.22); there is no musl build [read from the file].
+
+### 1.4 The converter RKNN-Toolkit2 (checked on 2027-01-01)
+
+- 2.5.0 is the newest version, on PyPI for x86_64 and aarch64 [26]. It converts for RK3588, RK3576, RK3566, RK3568,
+  RK3562, RV1103, RV1106, RV1103B, RV1106B, RV1126B and RK2118 [1].
+- **It stops with an `IndexError` while it builds YOLO11 and YOLO26** [27]. Ultralytics therefore asks for a version
+  below 2.5 in its export [28]. Switching off the failing rules gets past it, but changes the graph, and nobody has
+  published what that does to the accuracy.
+- It asks for torch up to 2.2.0, onnx up to 1.18.0 and protobuf up to 4.25.4 [26].
+- llmcf therefore converts with 2.3.2 and runs the models with the runtime 2.5.0, which loads models of older 2.x
+  toolkits [2].
 
 ## 2. Vision models and their post-processing
 
@@ -215,3 +226,6 @@ from [its entry of 2026-11-09](../DESIGN.md#decision-round-66) on):
 23. https://forum.radxa.com/t/zero-3w-camera-8m-doesn-t-work/22617
 24. https://docs.radxa.com/en/rock5/rock5b/getting-started/interface-usage/mipi-csi
 25. https://github.com/avafinger/ff-rknn
+26. https://pypi.org/project/rknn-toolkit2/2.5.0/
+27. https://github.com/airockchip/rknn-toolkit2/issues/581 (also #587 and #596)
+28. https://github.com/ultralytics/ultralytics/blob/main/ultralytics/utils/export/rknn.py

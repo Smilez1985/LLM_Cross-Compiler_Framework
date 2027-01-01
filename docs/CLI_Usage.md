@@ -952,7 +952,7 @@ target's defaults. A target without a capabilities block is built unchecked.
 | `--preload FILE` | Offline: the archive of [the build's preload](#build-preload), checked and taken in before the build. Without it, an offline build whose image is not here and whose sources are missing writes the preload scripts and asks for the archive's path at a terminal; without a terminal it stops with the steps (exit 2). |
 | `--imatrix-file PATH\|hf:OWNER/NAME/FILE` | A given importance matrix (GGUF), used instead of computing one: a file in the GGUF or `.dat` format of llama-imatrix (at most 2 GiB), or a Hugging Face file written `hf:owner/name/path/in/the/repository`, downloaded by the framework's verified fetcher at the commit it resolves, its sha256 checked (online only). It is checked before the build and copied into the build's folder; the convert stage compares its tensor names with the model's and stops with the reason when it covers less than half of the model's weight matrices (a matrix of another model). It turns the importance matrix on. |
 | `--tensor-type PATTERN=TYPE` | A per-tensor type for llama-quantize (repeatable, or comma-separated): a regular expression on the tensor's name (the first match wins) and a ggml type, e.g. `ffn_down=q6_k`; `output=TYPE` and `token_embd=TYPE` are the quantizer's own `--output-tensor-type` and `--token-embedding-type`. Only for a type llama-quantize makes (not F16, BF16, F32 or Q8_0); at most 32 entries. The memory estimate counts them; `build_info.json`, the identical-build check and a recipe made from the build (format 3) carry them. Measure such a recipe first with [`build tune start --candidate`](#build-tune). |
-| `--toolkit LINE` | The version line of the format's toolkit, where the target has more than one: for `rkllm` `2.x` (RKLLM-Toolkit 2.0.0, the default) or `1.x` (1.3.1). A `.rkllm` model runs only with a board runtime (`librkllmrt`) of its own line, so take the line of your board's runtime. The types follow it: `w4a8` and `w4a16` on the RK3588 only with 2.x. The finished model's file and folder name the line (`rkllm2`). With `--recipe` it changes the recipe's line. |
+| `--toolkit LINE` | The version line of the format's toolkit, where the target has more than one: for `rkllm` `2.x` (RKLLM-Toolkit 2.0.0, the default) or `1.x` (1.3.1). A `.rkllm` model runs only with a board runtime (`librkllmrt`) of its own line; `deploy package` brings that runtime along, so take 1.x only when your own program needs it. The types follow it: `w4a8` and `w4a16` on the RK3588 only with 2.x. The finished model's file and folder name the line (`rkllm2`). With `--recipe` it changes the recipe's line. |
 | `--accept-resource-risk` | Your yes to a build this computer's disk or memory does not hold by the check before the build (it may fail late, or swap). At a terminal without it you are asked "Build anyway?" (No is the default); without a terminal and without it nothing is started (exit 2). |
 
 Behaviour:
@@ -1096,8 +1096,8 @@ tell:
 - For an NPU format, the board's NPU driver and runtime (its stored probe: `--probe`, else the newest probe of a
   board of that SoC) with what the format's toolkit needs (the `sdk:` entry of the format in the target's
   capabilities). Rockchip RKNN: a driver below 0.9.2 stops the build, below 0.9.8 is a warning, a `librknnrt` older
-  than RKNN-Toolkit2 2.3.2 is a warning; RKLLM: a driver below 0.9.8 is a warning, and so is a `librkllmrt` older than
-  the chosen toolkit or of its other line (the next step then names the line that fits the board, `--toolkit 1.x`).
+  than RKNN-Toolkit2 2.3.2 is a warning; RKLLM: a driver below 0.9.8 is a warning. The board's own
+  `librkllmrt` is not compared, because the deploy brings the one the model needs.
 
 A value a probe does not have (the driver version needs root on the board: run the probe there with sudo; no probe of
 the board; this computer not probed) is listed under "Not checked", never guessed. Exit code 0 when it passed or found
@@ -1507,7 +1507,7 @@ reads them again.
 ### deploy package
 
 ```
-llm-cli deploy package ARTIFACT_NAME --profile PROFILE [--docker|--no-docker]
+llm-cli deploy package ARTIFACT_NAME --profile PROFILE [--docker|--no-docker] [--runtime|--no-runtime]
 ```
 
 Creates a ZIP file for the board: the model file, the build's manifest and model card, a generated `deploy.sh` and
@@ -1518,6 +1518,7 @@ Creates a ZIP file for the board: the model file, the build's manifest and model
 | `ARTIFACT_NAME` | A build folder as shown by `list-artifacts` (relative to the output folder or the framework's build folder), or any existing path to a build folder or model file. |
 | `--profile TEXT` | **Required.** The target, e.g. `Rockchip` (used for device options in Docker mode). |
 | `--docker / --no-docker` | Also pack container images (default off). Experimental and not verified in this version; leave it off for a model file. The image (`image_inference_runtime`; a package never carries the knowledge base) must be pinned by its digest (`name@sha256:...`) or built on this computer; an image named only by a tag that was pulled is refused with the reason, and so is the default `llm-framework/inference:local` (a local name) until you have built it here. A failed image export stops the package. A board runs bare metal: `deploy.sh` measures the board's memory before it loads an image, stops below 2 GB with the reason, and notes from 2 to under 4 GB that memory is tight; Docker is never recommended on a board. |
+| `--runtime / --no-runtime` | For a `.rkllm` model: also pack the RKLLM runtime of its version, 1.3.1 or 2.0.0 (default on). It is loaded from Rockchip once and then kept on this computer. Leave it out when the board already has a matching one. Other models and Docker packages carry none. [How it works on the board](Features.md#deployment). |
 
 Only model files are deployed without Docker; builds that produced several weight files are refused. A package that
 cannot be made prints the reason and exits with 1; the ZIP is written under a temporary name and renamed when it is

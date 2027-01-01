@@ -35,6 +35,8 @@ CLI_PATHS: Dict[str, str] = {
                                                            # Containerization?" group: the containers --docker packs
                                                            # (package_containers), each ticked one goes in
     "deploy package --no-docker": "grp_deploy_docker",     # the group's own tick, off
+    "deploy package --runtime": "chk_deploy_runtime",      # the "Bring the RKLLM runtime along" box, ticked
+    "deploy package --no-runtime": "chk_deploy_runtime",   # the same box, unticked
     "deploy run": "btn_deploy_existing",                   # Deploy existing package... (PACKAGE_PATH); Deploy to
                                                            # Target (btn_deploy_run) packages and deploys in one step
     "deploy run --host": "btn_deploy_existing",            # the "Address or host name" field

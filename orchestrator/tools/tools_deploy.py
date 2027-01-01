@@ -188,6 +188,10 @@ class CreatePackageIn(BaseModel):
                                         description="Also pack the inference (and knowledge-base) Docker images for a "
                                                     "device without internet; refused unless each image is pinned by "
                                                     "its digest or was built on this computer")
+    include_runtime: bool = Field(default=True,
+                                  description="For an RKLLM model: also pack Rockchip's RKLLM runtime of the model's "
+                                              "line, which deploy.sh puts into a folder of its own. Without it the "
+                                              "board must already have a matching one")
 
 
 class DeployIn(BaseModel):
@@ -402,6 +406,19 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             raise ToolError(str(e).replace(str(info.get("path", "")), "the build folder"), code="not_supported",
                             field="artifact_id", next="Choose another built model (list_artifacts).") from None
 
+    def packed_runtime(inp: CreatePackageIn, info: Dict[str, Any]) -> Any:
+        """The RKLLM runtime the package brings (Core/rkllm_runtime.py), or None; a file that is no model is told by the
+        packaging itself."""
+        from orchestrator.Core import rkllm_runtime
+        from orchestrator.Core.deployment_manager import resolve_model_artifact
+        from orchestrator.Core.rkllm_models import file_model
+        if inp.include_docker_images or not inp.include_runtime:
+            return None
+        try:
+            return rkllm_runtime.for_model(file_model(resolve_model_artifact(Path(info["path"]))))
+        except (OSError, ValueError, KeyError):
+            return None
+
     def package_facts(inp: CreatePackageIn, ctx: ToolContext) -> CallFacts:
         from orchestrator.Core.deployment_manager import image_problem, package_containers
         from orchestrator.Core.hf_hub import disk_check
@@ -433,10 +450,14 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
                                   "Package without Docker images, or ask the person to set image_inference_runtime "
                                   "to an image@sha256:<digest> reference.", field="include_docker_images")
             facts.append(Fact("Docker images", say("ask.package.images", images=", ".join(images))))
+        runtime = packed_runtime(inp, info)
+        if runtime is not None:
+            facts.append(Fact("RKLLM runtime", say("ask.package.runtime", version=runtime.version,
+                                                   size=_size(runtime.size))))
         consequence = say("ask.package.does_docker" if inp.include_docker_images else "ask.package.does", model=label,
                           size=_size(size), profile=profile)
         bound = {"artifact_id": inp.artifact_id, "profile": profile, "docker": bool(inp.include_docker_images),
-                 "size": size}
+                 "runtime": bool(inp.include_runtime), "size": size}
         warnings = ((warn("disk_tight", free_after_gb=gb_number(disk.get("after")),
                           reserve_gb=gb_number(disk["reserve"])),) if disk.get("tight") else ())
         return CallFacts(consequence=consequence, facts=tuple(facts), bound=bound, warnings=warnings,
@@ -472,9 +493,10 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
         def work(handle) -> Dict[str, Any]:
             from orchestrator.Core.job_service import JobCancelled, JobRefusal
             handle.progress(None, None, "packaging the built model")
+            extra = {} if bound.get("runtime", True) else {"runtime": False}
             try:
                 path = manager().create_package(folder, bound["profile"], {"use_docker": bound["docker"]}, out,
-                                                cancelled=lambda: stop.is_set() or handle.cancelled)
+                                                cancelled=lambda: stop.is_set() or handle.cancelled, **extra)
             except DeployError as e:
                 if stop.is_set() or handle.cancelled:
                     raise JobCancelled() from None
@@ -566,16 +588,24 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
             raise blocked("device_busy", f"A deploy to {device.label} is running ({jid}); one deploy per device at a "
                           "time.", f"Wait for job {jid} with get_job_status.")
         path = package_path(inp.package_id)
-        from orchestrator.Core.rkllm_models import NotRkllm, board_refusal, package_model
+        from orchestrator.Core.build_formats import format_refusal
+        from orchestrator.Core.npu_fit import board_profile, package_format, package_refusal
+        from orchestrator.Core.rkllm_models import NotRkllm, package_model
         try:
-            refused = board_refusal(package_model(path), store.state_dir, device.host, device.port)
+            package_model(path)
         except NotRkllm as e:
             raise ToolError(f"{e} Nothing was deployed.", code="invalid_value", field="package_id",
                             next="Package the built model again with create_deploy_package.") from None
-        if refused:
-            raise blocked("runtime_other_line", refused, "Build the model again with the other toolkit, or ask the "
-                          "person to install the matching runtime on the board and to probe it again.",
+        profile = board_profile(store.state_dir, device.host, device.port) if package_format(path) else None
+        unfit = format_refusal(package_format(path), profile=profile) if profile is not None else None
+        if unfit:
+            raise blocked("model_not_for_board", str(unfit),
+                          "Build the model in the gguf format for this board; it then runs on its CPU.",
                           field="package_id")
+        refused = package_refusal(path, profile)
+        if refused:
+            raise blocked("runtime_other_line", refused, "Package the model again with include_runtime on, so the "
+                          "package brings the matching runtime.", field="package_id")
         fp = read_host_key(device)
         digest = package_sha256(path)
         manifest = package_manifest(path)
@@ -765,7 +795,8 @@ def register_deploy_tools(registry: ToolRegistry, framework: Any, *, service: An
                  ToolTier.LOCAL_WRITE, CreatePackageIn, JobStartedOut, create_deploy_package, takes_context=True,
                  max_decision=Decision.ALLOW, prepare=package_facts,
                  fields={"artifact_id": FieldMeta(kind="id", list_tool="list_artifacts", describe=artifact_name),
-                         "profile": target_field, "include_docker_images": FieldMeta(kind="trust")},
+                         "profile": target_field, "include_docker_images": FieldMeta(kind="trust"),
+                         "include_runtime": FieldMeta(kind="trust")},
                  examples=({"artifact_id": "a_0123456789abcdef"},
                            {"artifact_id": "a_0123456789abcdef", "profile": "Rockchip"}),
                  limits=ToolLimits(concurrent=2, running=lambda ctx: running("package", ctx), per_day=30,

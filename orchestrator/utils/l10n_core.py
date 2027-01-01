@@ -190,8 +190,15 @@ TEXTS = {
         "core.rkllm.no_model": "'{name}' ends in .rkllm but is no RKLLM model (its first bytes are not those of one).",
         "core.rkllm.other_line": (
             "{name} needs an RKLLM runtime {line}, and this board's last probe found version {runtime}, which cannot "
-            "load it. Nothing was uploaded. Build the model again with the toolkit of the board's line, or install a "
-            "runtime {line} on the board and probe it again."),
+            "load it. Nothing was uploaded. Package the model together with its RKLLM runtime, or build it again with "
+            "the toolkit of the board's line."),
+        "core.rkllm.offline": (
+            "The RKLLM runtime {version} for this model is not on this computer yet, and offline mode keeps it from "
+            "being downloaded."),
+        "core.rkllm.not_loaded": "The RKLLM runtime {version} for this model could not be downloaded: {why}",
+        "core.rkllm.next_runtime": (
+            "Package again while this computer is online (the runtime is then kept here), or leave the RKLLM runtime "
+            "out of the package when the board has a matching one."),
         "core.deploy.refused": "Refusing to deploy '{name}': not a model file ({known}).",
         "core.deploy.next_offline": "Package while offline mode is off, or without Docker images.",
         "core.deploy.image_failed": "The image {image} could not be packaged: {why}",
@@ -587,8 +594,15 @@ TEXTS = {
             "„{name}“ endet auf .rkllm, ist aber kein RKLLM-Modell (die ersten Bytes sind nicht die eines solchen).",
         "core.rkllm.other_line": (
             "{name} braucht eine RKLLM-Laufzeit {line}, die letzte Probe dieses Boards fand aber Version {runtime}, "
-            "und die kann es nicht laden. Es wurde nichts hochgeladen. Baue das Modell mit dem Toolkit der Reihe des "
-            "Boards neu, oder installiere eine Laufzeit {line} auf dem Board und prüfe es noch einmal mit der Probe."),
+            "und die kann es nicht laden. Es wurde nichts hochgeladen. Verpacke das Modell zusammen mit seiner "
+            "RKLLM-Laufzeit, oder baue es mit dem Toolkit der Reihe des Boards neu."),
+        "core.rkllm.offline": (
+            "Die RKLLM-Laufzeit {version} für dieses Modell ist noch nicht auf diesem Computer, und im Offline-Modus "
+            "wird sie nicht heruntergeladen."),
+        "core.rkllm.not_loaded": "Die RKLLM-Laufzeit {version} für dieses Modell ließ sich nicht herunterladen: {why}",
+        "core.rkllm.next_runtime": (
+            "Verpacke noch einmal, wenn dieser Computer online ist (die Laufzeit bleibt dann hier), oder lass die "
+            "RKLLM-Laufzeit aus dem Paket, wenn das Board eine passende hat."),
         "core.deploy.refused": "„{name}“ wird nicht ausgeliefert: keine Modelldatei ({known}).",
         "core.deploy.next_offline": "Verpacke, solange der Offline-Modus aus ist, oder ohne Docker-Images.",
         "core.deploy.image_failed": "Das Image {image} ließ sich nicht verpacken: {why}",

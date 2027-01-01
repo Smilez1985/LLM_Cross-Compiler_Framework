@@ -106,6 +106,7 @@ TEXTS = {
             "the {name} version on {board} (not in its probe: not installed, or not readable), so it was not "
             "compared with {toolkit} {version}; the board package or bundle brings what it needs."),
         "chk.did.runtime": "the {name} {runtime} of {board} with {toolkit} {version}",
+        "chk.did.runtime_brought": "the {name} {version} for this model, which the deployment brings along",
         "chk.npu_runtime": (
             "the {name} on {board} is {runtime}, and the model is converted with {toolkit} {version}: the board's "
             "{name} must be at least {least} of the same major version to load it."),
@@ -325,6 +326,7 @@ TEXTS = {
             "wurde sie nicht mit {toolkit} {version} verglichen; das Board-Paket oder das Bundle bringt mit, was es "
             "braucht."),
         "chk.did.runtime": "{name} {runtime} von {board} mit {toolkit} {version}",
+        "chk.did.runtime_brought": "{name} {version} für dieses Modell, vom Deployment mitgeliefert",
         "chk.npu_runtime": (
             "{name} auf {board} hat die Version {runtime}, und das Modell wird mit {toolkit} {version} umgewandelt: "
             "Um es zu laden, braucht das Board mindestens {name} {least} mit derselben Hauptversion."),

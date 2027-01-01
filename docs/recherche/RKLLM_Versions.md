@@ -17,7 +17,7 @@ The question: RKLLM 2.0.0 cannot load models made with a 1.x toolkit. What does 
 3. [How to tell the files apart](#3-how-to-tell-the-files-apart)
 4. [What 2.0.0 brings](#4-what-200-brings)
 5. [The board: runtime and driver](#5-the-board-runtime-and-driver)
-6. [What llmcf has today](#6-what-llmcf-has-today)
+6. [What llmcf had on the research date](#6-what-llmcf-had-on-the-research-date)
 7. [What this means for llmcf](#7-what-this-means-for-llmcf)
 8. [Sources](#8-sources)
 
@@ -108,7 +108,11 @@ trial on a branch and has not run it [8].
 - Rockchip's server of 2.0.0 is a C++ program with an OpenAI-compatible interface; it has neither sign-in nor TLS [9]. The
   one of 1.3.1 is a Python script (Flask or Gradio). The framework rkllama is at 1.3.1 [8].
 
-## 6. What llmcf has today
+- Platforms of both versions: the RK3588, RK3576, RK3562 and RV1126B series [1]. The RK3566 and RK3568 are not among them;
+  their NPU runs RKNN models, and a language model runs on their CPU.
+- The library is under a licence of the BSD kind: it may be passed on in binary form when the notice goes with it [10].
+
+## 6. What llmcf had on the research date
 
 - The Rockchip target builds with RKLLM-Toolkit 1.3.1 only.
 - The check before a build compares the board's runtime with that version. It sees another major version, but only says
@@ -143,3 +147,4 @@ both at once.
 7. `benchmark.md` of both tags
 8. https://github.com/Ftelf/rkllama/issues/457
 9. https://github.com/airockchip/rknn-llm/blob/release-v2.0.0/examples/rkllm_server_demo/README.md
+10. https://github.com/airockchip/rknn-llm/blob/release-v2.0.0/LICENSE (the same file in release-v1.3.1)

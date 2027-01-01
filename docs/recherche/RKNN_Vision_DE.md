@@ -1,4 +1,4 @@
-Version 3.4.0 · Stand 2026-11-09
+Version 3.4.0 · Stand 2027-01-01
 
 # RKNN-Vision-Recherche
 
@@ -71,6 +71,17 @@ Rockchips Repository geholt, mit angezeigter Lizenz, oder aus dem Paket des Boar
   [9].
 - Die aarch64-Runtime braucht glibc 2.17 und libstdc++ (GLIBCXX 3.4.22); einen musl-Build gibt es nicht [aus der Datei
   gelesen].
+
+### 1.4 Der Konverter RKNN-Toolkit2 (geprüft am 2027-01-01)
+
+- 2.5.0 ist die neueste Version, auf PyPI für x86_64 und aarch64 [26]. Sie wandelt für RK3588, RK3576, RK3566, RK3568,
+  RK3562, RV1103, RV1106, RV1103B, RV1106B, RV1126B und RK2118 um [1].
+- **Sie bricht beim Bauen von YOLO11 und YOLO26 mit einem `IndexError` ab** [27]. Ultralytics verlangt deshalb in seinem
+  Export eine Version unter 2.5 [28]. Die betroffenen Regeln abzuschalten, hilft darüber hinweg, ändert aber den Graphen,
+  und niemand hat veröffentlicht, was das mit der Genauigkeit macht.
+- Sie verlangt torch bis 2.2.0, onnx bis 1.18.0 und protobuf bis 4.25.4 [26].
+- llmcf wandelt deshalb mit 2.3.2 um und führt die Modelle mit der Runtime 2.5.0 aus, die Modelle älterer 2.x-Toolkits
+  lädt [2].
 
 ## 2. Vision-Modelle und ihre Nachverarbeitung
 
@@ -226,3 +237,6 @@ das Entscheidungsprotokoll ab [seinem Eintrag vom 2026-11-09](../DESIGN_DE.md#de
 23. https://forum.radxa.com/t/zero-3w-camera-8m-doesn-t-work/22617
 24. https://docs.radxa.com/en/rock5/rock5b/getting-started/interface-usage/mipi-csi
 25. https://github.com/avafinger/ff-rknn
+26. https://pypi.org/project/rknn-toolkit2/2.5.0/
+27. https://github.com/airockchip/rknn-toolkit2/issues/581 (auch #587 und #596)
+28. https://github.com/ultralytics/ultralytics/blob/main/ultralytics/utils/export/rknn.py
