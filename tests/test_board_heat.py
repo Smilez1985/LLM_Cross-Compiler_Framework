@@ -68,6 +68,12 @@ def test_a_default_stays_below_the_zone_s_critical_trip_point():
     assert thermal.zone_limit(thermal.Zone("z", "", 50.0), "rockchip") == (85.0, "default")
 
 
+def test_a_chip_is_allwinner_s_under_the_name_of_mainline_and_of_allwinner_s_own_kernel():
+    for compatible in ("xunlong,orangepi-4-pro allwinner,sun60i-a733", "arm,sun60iw2p1", "arm,sun50iw6p1"):
+        assert thermal.family_of(compatible) == "allwinner", compatible
+    assert thermal.family_of("arm,juno") == "generic"
+
+
 def test_vcgencmd_alone_gives_the_reading_and_its_soft_limit_bit_means_hot():
     out = "vc temp=71.0'C throttled=0x80008\ncompatible raspberrypi,5-model-b brcm,bcm2712\n"
     heat = judged(*thermal.parse(out))

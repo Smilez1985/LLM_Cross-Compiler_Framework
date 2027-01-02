@@ -31,7 +31,7 @@ supported_boards:
       gpu: "Mali-G52"
       npu: "1 TOPS"
       memory_max: "8GB LPDDR4"
-      typical_boards: ["Radxa ZERO 3W", "Radxa CM3", "ROCK 3C", "Orange Pi 3B"]
+      typical_boards: ["Radxa ZERO 3W", "Radxa CM3", "ROCK 3C", "Orange Pi 3B", "Orange Pi CM4"]
       
   - name: "RK3568" 
     description: "Quad-core ARM Cortex-A55, Mali-G52 GPU"
@@ -55,7 +55,8 @@ supported_boards:
       gpu: "Mali-G52"
       npu: "6 TOPS"
       memory_max: "16GB LPDDR5"
-      typical_boards: ["ROCK 4D", "Banana Pi BPI-M5 Pro", "Banana Pi BPI-CM5 Pro"]
+      typical_boards: ["ROCK 4D", "Orange Pi 4 Ultra", "Orange Pi Zero 3W Pro", "Banana Pi BPI-M5 Pro",
+                       "Banana Pi BPI-CM5 Pro"]
       
   - name: "RK3588"
     description: "Octa-core ARM (4xA76 + 4xA55), Mali-G610 GPU"
@@ -70,7 +71,8 @@ supported_boards:
       memory_max: "32GB LPDDR5"
       typical_boards: ["ROCK 5B", "ROCK 5B+", "ROCK 5T", "ROCK 5 ITX", "ROCK 5A", "ROCK 5C", "ROCK 5C Lite",
                        "Radxa CM5", "Radxa E52C", "Radxa E54C", "Orange Pi 5", "Orange Pi 5B", "Orange Pi 5 Pro", "Orange Pi CM5",
-                       "Orange Pi 5 Plus", "Orange Pi 5 Max", "Orange Pi 5 Ultra", "Banana Pi BPI-M7",
+                       "Orange Pi 5 Plus", "Orange Pi 5 Max", "Orange Pi 5 Ultra", "Orange Pi CM5 Tablet",
+                       "Orange Pi Tab", "Orange Pi 900", "Orange Pi AI Max", "Banana Pi BPI-M7",
                        "Banana Pi BPI-M7S", "Banana Pi BPI-W3"]
 
 # Docker configuration
@@ -268,7 +270,7 @@ capabilities:
       ram_max_gb: 8
       npu: "1 TOPS"
       gpu: "Mali-G52"
-      examples: ["Radxa ZERO 3W", "Radxa CM3", "ROCK 3C", "Orange Pi 3B"]
+      examples: ["Radxa ZERO 3W", "Radxa CM3", "ROCK 3C", "Orange Pi 3B", "Orange Pi CM4"]
     rk3568:
       label: "RK3568 (4x Cortex-A55)"
       cpu: "4x Cortex-A55"
@@ -282,7 +284,8 @@ capabilities:
       ram_max_gb: 16
       npu: "6 TOPS"
       gpu: "Mali-G52"
-      examples: ["Radxa ROCK 4D", "Banana Pi BPI-M5 Pro", "Banana Pi BPI-CM5 Pro"]
+      examples: ["Radxa ROCK 4D", "Orange Pi 4 Ultra", "Orange Pi Zero 3W Pro", "Banana Pi BPI-M5 Pro",
+                 "Banana Pi BPI-CM5 Pro"]
     rk3588:
       label: "RK3588 (4x A76 + 4x A55)"
       cpu: "4x Cortex-A76 + 4x Cortex-A55"
@@ -294,7 +297,8 @@ capabilities:
       # RKNN and RKLLM on the RK3582); from the makers' pages (docs.radxa.com, orangepi.org, docs.banana-pi.org).
       examples: ["Radxa ROCK 5B", "Radxa ROCK 5B+", "Radxa ROCK 5T", "Radxa ROCK 5ITX", "Radxa ROCK 5A",
                  "Radxa ROCK 5C", "Radxa ROCK 5C Lite", "Radxa CM5", "Radxa E52C", "Radxa E54C", "Orange Pi 5", "Orange Pi 5B", "Orange Pi 5 Pro", "Orange Pi CM5",
-                 "Orange Pi 5 Plus", "Orange Pi 5 Max", "Orange Pi 5 Ultra", "Banana Pi BPI-M7", "Banana Pi BPI-M7S",
+                 "Orange Pi 5 Plus", "Orange Pi 5 Max", "Orange Pi 5 Ultra", "Orange Pi CM5 Tablet", "Orange Pi Tab",
+                 "Orange Pi 900", "Orange Pi AI Max", "Banana Pi BPI-M7", "Banana Pi BPI-M7S",
                  "Banana Pi BPI-W3"]
   # Chips without a board of their own, served by a board above (schema: BoardVariant). A list shows each one with its
   # reason; choosing it chooses the board, and a build for it runs and is recorded as that board.

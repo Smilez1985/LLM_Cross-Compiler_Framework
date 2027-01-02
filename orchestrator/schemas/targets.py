@@ -38,9 +38,10 @@ class BoardInfo(BaseModel):
 
 
 class BoardVariant(BaseModel):
-    """A chip with no board of its own that a board of the target serves (`capabilities.variants.<chip>`): the board
-    it uses, its label in a board list, why that board serves it and where that comes from. Choosing the chip chooses
-    the board; a build for it runs and is recorded as that board."""
+    """A chip with no board of its own that a board of the target serves (`capabilities.variants.<chip>`), or another
+    name of a board's chip, as a maker's own kernel writes it (sun60iw2p1 is the sun60i-a733): the board it
+    uses, its label in a board list, why that board serves it and where that comes from. Choosing the chip chooses the
+    board; a build for it runs and is recorded as that board."""
     model_config = ConfigDict(extra="forbid")
 
     board: str = Field(min_length=1, max_length=64)

@@ -42,8 +42,9 @@ THERMAL_COMMAND = (
     'true')
 THERMAL_TIMEOUT = 20
 
+# "arm,sun": Allwinner's own kernels name their chips that way (arm,sun60iw2p1)
 FAMILIES = (("raspberry-pi", ("raspberrypi", "brcm,bcm2711", "brcm,bcm2712", "brcm,bcm2837", "brcm,bcm2835")),
-            ("rockchip", ("rockchip,",)), ("allwinner", ("allwinner,",)), ("amlogic", ("amlogic,",)),
+            ("rockchip", ("rockchip,",)), ("allwinner", ("allwinner,", "arm,sun")), ("amlogic", ("amlogic,",)),
             ("nvidia-tegra", ("nvidia,tegra",)))
 FAMILY_NAMES = {"raspberry-pi": "Raspberry Pi", "rockchip": "Rockchip", "allwinner": "Allwinner",
                 "amlogic": "Amlogic", "nvidia-tegra": "NVIDIA Jetson"}   # "generic": no family name

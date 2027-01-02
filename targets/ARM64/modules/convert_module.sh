@@ -6,7 +6,8 @@
 #         the venv of the image (llama.cpp: /opt/venv).
 # Target: 64-bit ARM boards without a vendor SDK, aarch64 Linux, CPU only (GGUF): the boards of target.yml, today
 #         bcm2711 (Raspberry Pi 4), bcm2712 (Raspberry Pi 5), bcm2837 (Raspberry Pi Zero 2 W), sm1 (Amlogic S905X3),
-#         sun50i-h616 and sun50i-h618 (Allwinner H616 and H618).
+#         sun50i-h616, sun50i-h618 and sun50i-h6 (Allwinner H616, H618 and H6), sun55i-t527 and sun60i-a733 (Allwinner
+#         T527 and A733), rk3399 (Rockchip RK3399).
 # Stage:  converts the model to GGUF with llama.cpp's convert_hf_to_gguf.py. The types it writes itself (F16, BF16,
 #         F32, Q8_0) go straight into the output folder; for every other type it writes an F16 intermediate into the
 #         work folder and leaves the quantization to the target stage (after the rotate hook, when the target has

@@ -210,8 +210,8 @@ tables:
     "0x1010": imagination
     "0x14e4": broadcom
   # SOC_MODEL values the framework takes decisions on; any other value that matches the pattern is display only.
-  soc_models_known: [bcm2711, bcm2712, bcm2837, sky1, sm1, sun50i-h616, sun50i-h618, rk3399, rk3528, rk3562,
-                     rk3566, rk3568, rk3576, rk3588, rk3588s]
+  soc_models_known: [bcm2711, bcm2712, bcm2837, sky1, sm1, sun50i-h6, sun50i-h616, sun50i-h618, sun55i-t527,
+                     sun60i-a733, rk3399, rk3528, rk3562, rk3566, rk3568, rk3576, rk3588, rk3588s]
   # ACPI hardware id -> SoC as the device tree names it: an ARM board whose firmware starts Linux with ACPI has no
   # device tree. CIXH4000 is the NPU and CIXH5000 the GPU of the CIX P1 ("Sky1"; the ids its Linux drivers match on).
   acpi_socs:

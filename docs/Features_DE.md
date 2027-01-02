@@ -84,34 +84,39 @@ Das Schema steht in `orchestrator/schemas/targets.py`. GUI, CLI, Build-Dienst, D
 Block: Sie bieten genau diese Optionen an, ergänzen die Standardwerte und lehnen alles andere mit einem klaren Grund
 ab, bevor etwas läuft. Die Werte für Rockchip stehen in der [README](../README_DE.md#unterstützte-targets-und-formate).
 
-Das Framework liefert zwei Targets mit: **Rockchip** (RK3566, RK3568, RK3576, RK3588: GGUF auf der CPU, RKLLM und
-RKNN auf der NPU) und das **allgemeine ARM64-CPU-Target** `ARM64` (nur GGUF, kein Hersteller-SDK) mit den Boards
-`bcm2711` (Raspberry Pi 4, Pi 400, Compute Module 4: Cortex-A72), `bcm2712` (Raspberry Pi 5, Pi 500, Compute
-Module 5: Cortex-A76), `bcm2837` (Raspberry Pi Zero 2 W: Cortex-A53, 512 MB), `sun50i-h616` und `sun50i-h618`
-(Allwinner H616 und H618: Orange Pi Zero 2, Zero 3, Zero 2W, Banana Pi BPI-M4 Berry, BPI-M4 Zero; Cortex-A53) und
-`sm1` (Amlogic S905X3: Banana Pi BPI-M5, BPI-M2 Pro; Cortex-A55). Die Rockchip-Boards von Orange Pi und Banana Pi
-(Orange-Pi-5-Familie, 3B, Banana Pi BPI-M7, BPI-W3, BPI-M5 Pro, BPI-R2 Pro und weitere) sind über ihren SoC Boards
-des Rockchip-Targets. Eine Board-ID ist bei beiden Targets der SoC, den die Hardware-Probe des Boards meldet (ein
-RK3588S ist das Board `rk3588`; ein Board, dessen Kernel seinen SoC anders nennt, wird über seinen Namen in der Liste
-bekannter Boards gefunden), also wählen `llm-cli scan --import` und der Probe-Import des Builders Target und Board
-von selbst. Jedes `ARM64`-Board hat sein Optimierungsprofil: `-march=armv8-a` auf den Boards mit Cortex-A53 und A72
-und `-march=armv8.2-a+dotprod+fp16` auf denen mit Cortex-A55 und A76 (der Plan des Build-Rezepts, `GGML_NATIVE`
-OFF), die zuerst angebotenen Quantisierungen in der Reihenfolge, die zum Speicher des Boards und zu den ARM-Kerneln
-von llama.cpp passt (auf den 512 MB des Zero 2 W die kleinsten Typen zuerst: `IQ4_XS`, `IQ3_M`, `IQ2_M`, `Q4_0`;
-was dort passt, entscheidet die Board-Messung), und die Optimierungsstufe. Ein Profil empfiehlt, es begrenzt nie:
-Ein Modell, das größer als der Speicher des Boards ist, bekommt vor dem Build eine Warnung mit den Zahlen (die
-Speicherschätzung des Modells im gewählten Typ: die Zeile unter der Quantisierung im Builder, ausgegeben von
-`llm-cli build start` und `build preflight --model`, ein Fakt der Startfrage der KI) und nach ihm noch einmal aus
-der echten Datei, und das Board-Bundle nimmt es nach deinem eigenen `--accept-memory-risk`. Radxas ROCK-5-Boards (RK3588, RK3588S und der
-RK3582 des ROCK 5C Lite, E52C und E54C) sind `rk3588`, der ROCK 4D ist `rk3576`. Jeder `ARM64`-Build
-macht auch das Board-Paket mit `llama-cli` und `llama-server`, aus der gespeicherten Probe des Boards oder, ohne
-eine, aus den CPU-Features, die jeder Chip des Boards hat. `llm-cli targets boards ARM64` und **Build > Targets... >
-Boards...** zeigen die Profile. Ein Profil kann sagen, welche Modellgrößen zu welchen Aufgaben passen (`model_sizes`;
-auf dem Zero 2 W Modelle von etwa 135M bis 360M für eng umrissene Aufgaben wie das Schalten über MQTT, nicht für Chat
-oder Code): der Tooltip des Boards im Builder, eine Zeile von `targets boards` und ein Fakt der Startfrage an die KI,
-nie eine Grenze. Ein Chip ohne eigenes Profil steht als Eintrag in der Liste, der mit dem Grund und seiner Quelle auf
-das Board verweist, das ihn bedient (`capabilities.variants`: RK3582, RK3588S und RK3588J verweisen auf `rk3588`);
-wer ihn wählt, baut dieses Board.
+Das Framework liefert zwei Targets mit: **Rockchip** (RK3566, RK3568, RK3576, RK3588: GGUF auf der CPU, RKLLM und RKNN
+auf der NPU) und das **allgemeine ARM64-CPU-Target** `ARM64` (nur GGUF, kein Hersteller-SDK) mit den Boards `bcm2711`
+(Raspberry Pi 4, Pi 400, Compute Module 4: Cortex-A72), `bcm2712` (Raspberry Pi 5, Pi 500, Compute Module 5:
+Cortex-A76), `bcm2837` (Raspberry Pi Zero 2 W: Cortex-A53, 512 MB), `sun50i-h616` und `sun50i-h618` (Allwinner H616
+und H618: Orange Pi Zero 2, 400, Zero 3, Zero 2W, Banana Pi BPI-M4 Berry, BPI-M4 Zero; Cortex-A53), `sun50i-h6`
+(Allwinner H6: Orange Pi 3, 3 LTS, Lite 2, One Plus; Cortex-A53), `sun55i-t527` (Allwinner T527: Orange Pi 4A;
+Cortex-A55), `sun60i-a733` (Allwinner A733: Orange Pi 4 Pro, Zero 3W, Zero 4; zwei Cortex-A76, sechs A55), `rk3399`
+(Rockchip RK3399, ein Chip ohne NPU: Orange Pi 4, 4 LTS, 800; zwei Cortex-A72, vier A53) und `sm1` (Amlogic S905X3 und
+S905D3: Banana Pi BPI-M5, BPI-M2 Pro, Orange Pi 3 Plus; Cortex-A55). Die Rockchip-Boards von Orange Pi und Banana Pi
+(Orange-Pi-5-Familie, 3B, Banana Pi BPI-M7, BPI-W3, BPI-M5 Pro, BPI-R2 Pro und weitere) sind über ihren SoC Boards des
+Rockchip-Targets. Eine Board-ID ist bei beiden Targets der SoC, den die Hardware-Probe des Boards meldet (ein RK3588S
+ist das Board `rk3588`; auch die Namen aus Allwinners eigenen Kerneln sind bekannt, etwa `sun60iw2p1` für den A733;
+ein Board, dessen Kernel seinen SoC anders nennt, wird über seinen Namen in der Liste bekannter Boards gefunden), also
+wählen `llm-cli scan --import` und der Probe-Import des Builders Target und Board von selbst. Jedes `ARM64`-Board hat
+sein Optimierungsprofil: `-march=armv8-a` auf den Boards mit Cortex-A53 und A72 und `-march=armv8.2-a+dotprod+fp16`
+auf denen mit Cortex-A55 und A76 (der Plan des Build-Rezepts, `GGML_NATIVE` OFF), die zuerst angebotenen
+Quantisierungen in der Reihenfolge, die zum Speicher des Boards und zu den ARM-Kerneln von llama.cpp passt (auf den
+512 MB des Zero 2 W die kleinsten Typen zuerst: `IQ4_XS`, `IQ3_M`, `IQ2_M`, `Q4_0`; was dort passt, entscheidet die
+Board-Messung), und die Optimierungsstufe. Ein Profil empfiehlt, es begrenzt nie: Ein Modell, das größer als der
+Speicher des Boards ist, bekommt vor dem Build eine Warnung mit den Zahlen (die Speicherschätzung des Modells im
+gewählten Typ: die Zeile unter der Quantisierung im Builder, ausgegeben von `llm-cli build start` und `build preflight
+--model`, ein Fakt der Startfrage der KI) und nach ihm noch einmal aus der echten Datei, und das Board-Bundle nimmt es
+nach deinem eigenen `--accept-memory-risk`. Radxas ROCK-5-Boards (RK3588, RK3588S und der RK3582 des ROCK 5C Lite,
+E52C und E54C) sind `rk3588`, der ROCK 4D ist `rk3576`. Jeder `ARM64`-Build macht auch das Board-Paket mit `llama-cli`
+und `llama-server`, aus der gespeicherten Probe des Boards oder, ohne eine, aus den CPU-Features, die jeder Chip des
+Boards hat. `llm-cli targets boards ARM64` und **Build > Targets... > Boards...** zeigen die Profile. Ein Profil kann
+sagen, welche Modellgrößen zu welchen Aufgaben passen (`model_sizes`; auf dem Zero 2 W Modelle von etwa 135M bis 360M
+für eng umrissene Aufgaben wie das Schalten über MQTT, nicht für Chat oder Code): der Tooltip des Boards im Builder,
+eine Zeile von `targets boards` und ein Fakt der Startfrage an die KI, nie eine Grenze. Ein Chip ohne eigenes Profil
+steht als Eintrag in der Liste, der mit dem Grund und seiner Quelle auf das Board verweist, das ihn bedient
+(`capabilities.variants`: RK3582, RK3588S und RK3588J verweisen auf `rk3588`, in `ARM64` Allwinner A527 und A523 auf
+`sun55i-t527`, H5 und A64 auf `sun50i-h6` und die Chipnamen aus Allwinners eigenen Kerneln auf ihre Boards); wer ihn
+wählt, baut dieses Board.
 
 GUI: **Build > Targets…** listet jedes Target mit seiner ID (dem Wert für `--target`), Name, Architektur, Boards,
 Formaten und Unterstützungsgrad, oder „keine Fähigkeiten angegeben“ (oder dass sein Fähigkeiten-Block ungültig ist);

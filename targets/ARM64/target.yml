@@ -1,17 +1,17 @@
 # LLM Cross-Compiler Framework - the generic ARM64 CPU target
 # GGUF models and llama.cpp's programs for 64-bit ARM boards that need no vendor SDK, with board defaults for the
-# Raspberry Pi 4 (BCM2711), the Raspberry Pi 5 (BCM2712), the Raspberry Pi Zero 2 W (BCM2837), the Allwinner H616 and
-# H618 boards (Orange Pi Zero 2, Zero 3, Zero 2W; Banana Pi BPI-M4 Berry, BPI-M4 Zero) and the Amlogic S905X3 boards
-# (Banana Pi BPI-M5, BPI-M2 Pro). The design: docs/DESIGN.md, "Targets, hardware and templates", the row of the
-# generic ARM64 CPU target, and "Build pipeline and target modules", the row of the further boards.
+# Raspberry Pi 4 (BCM2711), the Raspberry Pi 5 (BCM2712), the Raspberry Pi Zero 2 W (BCM2837), the Allwinner boards
+# with an A733, T527, H616, H618 or H6 (Orange Pi, Banana Pi, Radxa), the Amlogic S905X3 and S905D3 boards (Banana Pi,
+# Orange Pi) and the RK3399 boards, a Rockchip chip without an NPU (Orange Pi). The design: docs/DESIGN.md, "Targets,
+# hardware and templates", the row of the generic ARM64 CPU target and the row of the further boards.
 
 metadata:
   name: "Generic ARM64 (CPU)"
-  description: "GGUF models and llama.cpp for 64-bit ARM boards without a vendor SDK: Raspberry Pi 4, 5 and Zero 2 W, Allwinner H616/H618 (Orange Pi, Banana Pi) and Amlogic S905X3 (Banana Pi)"
+  description: "GGUF models and llama.cpp for 64-bit ARM boards without a vendor SDK: Raspberry Pi 4, 5 and Zero 2 W, Allwinner A733, T527, H616/H618 and H6, Amlogic S905X3/S905D3 and Rockchip RK3399 (Orange Pi, Banana Pi)"
   maintainer: "LLM Framework Core Team"
   version: "1.0.0"
   created: "2026-11-10"
-  updated: "2026-11-10"
+  updated: "2027-01-02"
 
   # Target classification
   category: "embedded_soc"
@@ -26,8 +26,8 @@ metadata:
 # SoC of the board's device tree: the hardware probe reads it from the last entry of /proc/device-tree/compatible
 # (brcm,bcm2711 on a Raspberry Pi 4, brcm,bcm2712 on a Raspberry Pi 5, brcm,bcm2837 on a Raspberry Pi Zero 2 W,
 # allwinner,sun50i-h618 on an Orange Pi Zero 3 with a mainline kernel, allwinner,sun50i-h616 on an Orange Pi Zero 2 and
-# on the H618 boards with Orange Pi's own kernel, amlogic,sm1 on a Banana Pi BPI-M5), so a probe of the board finds its
-# board here.
+# on the H618 boards with Orange Pi's 6.1 kernel, amlogic,sm1 on a Banana Pi BPI-M5), so a probe of the board finds its
+# board here. Allwinner's own kernels write another name (arm,sun60iw2p1): capabilities.variants.
 supported_boards:
   - name: "bcm2711"
     description: "Raspberry Pi 4: quad-core Arm Cortex-A72 (Armv8-A), LPDDR4"
@@ -57,13 +57,13 @@ supported_boards:
       typical_boards: ["Raspberry Pi Zero 2 W", "Raspberry Pi 3 Model B", "Raspberry Pi 3 Model B+", "Compute Module 3"]
 
   - name: "sm1"
-    description: "Amlogic S905X3 (SM1): quad-core Arm Cortex-A55 (Armv8.2-A), LPDDR4"
+    description: "Amlogic S905X3 and S905D3 (SM1): quad-core Arm Cortex-A55 (Armv8.2-A), LPDDR4"
     specifications:
       cpu_cores: 4
       cpu_arch: "cortex-a55"
       cpu_max_freq: "2.0GHz"
       memory_max: "4GB LPDDR4"
-      typical_boards: ["Banana Pi BPI-M5", "Banana Pi BPI-M2 Pro"]
+      typical_boards: ["Banana Pi BPI-M5", "Banana Pi BPI-M2 Pro", "Orange Pi 3 Plus"]
 
   - name: "sun50i-h616"
     description: "Allwinner H616 (and the H618 boards on Orange Pi's own kernel): quad-core Arm Cortex-A53 (Armv8-A)"
@@ -72,7 +72,7 @@ supported_boards:
       cpu_arch: "cortex-a53"
       cpu_max_freq: "1.5GHz"
       memory_max: "4GB LPDDR4"
-      typical_boards: ["Orange Pi Zero 2", "Orange Pi Zero 3", "Orange Pi Zero 2W"]
+      typical_boards: ["Orange Pi Zero 2", "Orange Pi 400", "Orange Pi Zero 3", "Orange Pi Zero 2W"]
 
   - name: "sun50i-h618"
     description: "Allwinner H618: quad-core Arm Cortex-A53 (Armv8-A), LPDDR4"
@@ -81,7 +81,51 @@ supported_boards:
       cpu_arch: "cortex-a53"
       cpu_max_freq: "1.5GHz"
       memory_max: "4GB LPDDR4"
-      typical_boards: ["Orange Pi Zero 3", "Orange Pi Zero 2W", "Banana Pi BPI-M4 Berry", "Banana Pi BPI-M4 Zero"]
+      typical_boards: ["Orange Pi Zero 3", "Orange Pi Zero 3 Plus", "Orange Pi Zero 2W", "Banana Pi BPI-M4 Berry",
+                       "Banana Pi BPI-M4 Zero"]
+
+  - name: "sun60i-a733"
+    description: "Allwinner A733: two Arm Cortex-A76 and six Cortex-A55 (Armv8.2-A), LPDDR4, LPDDR4X or LPDDR5"
+    specifications:
+      cpu_cores: 8
+      cpu_arch: "big-little"
+      cpu_big: "2x cortex-a76"
+      cpu_little: "6x cortex-a55"
+      cpu_max_freq: "2.0GHz"
+      memory_max: "16GB LPDDR5"
+      typical_boards: ["Orange Pi 4 Pro", "Orange Pi Zero 3W", "Orange Pi Zero 4", "Radxa Cubie A7A", "Radxa Cubie A7Z",
+                       "Radxa Cubie A7S"]
+
+  - name: "sun55i-t527"
+    description: "Allwinner T527 (and the A527 and A523 with the same cores): octa-core Arm Cortex-A55 (Armv8.2-A), LPDDR4"
+    specifications:
+      cpu_cores: 8
+      cpu_arch: "cortex-a55"
+      cpu_max_freq: "1.8GHz"
+      memory_max: "4GB LPDDR4X"
+      typical_boards: ["Orange Pi 4A", "Avaota A1", "Radxa Cubie A5E"]
+
+  - name: "rk3399"
+    description: "Rockchip RK3399, a chip without an NPU: two Arm Cortex-A72 and four Cortex-A53 (Armv8-A), LPDDR4"
+    specifications:
+      cpu_cores: 6
+      cpu_arch: "big-little"
+      cpu_big: "2x cortex-a72"
+      cpu_little: "4x cortex-a53"
+      cpu_max_freq: "1.8GHz"
+      memory_max: "4GB LPDDR4"
+      typical_boards: ["Orange Pi 4", "Orange Pi 4B", "Orange Pi 4 LTS", "Orange Pi 800", "Orange Pi RK3399",
+                       "Radxa ROCK Pi 4"]
+
+  - name: "sun50i-h6"
+    description: "Allwinner H6 (and the H5 and A64 with the same cores): quad-core Arm Cortex-A53 (Armv8-A)"
+    specifications:
+      cpu_cores: 4
+      cpu_arch: "cortex-a53"
+      cpu_max_freq: "1.8GHz"
+      memory_max: "2GB LPDDR3"
+      typical_boards: ["Orange Pi 3", "Orange Pi 3 LTS", "Orange Pi Lite 2", "Orange Pi One Plus", "Orange Pi PC 2",
+                       "Orange Pi Prime", "Orange Pi Zero Plus", "Orange Pi Win"]
 
 # Docker configuration
 docker:
@@ -259,6 +303,50 @@ optimization_profiles:
     recommended_quantization: [Q4_K_M, IQ4_XS, Q4_0]
     note: "Nothing is repacked on the Cortex-A53, so quality per bit decides; IQ4_XS for the boards with 1 GB. Threads: the four cores (llama.cpp's default)."
 
+  sun60i-a733:
+    arch: arm64
+    cpu: cortex-a76.cortex-a55
+    cpu_features: [neon, dotprod, fp16]
+    cmake_options: {GGML_NATIVE: "OFF", GGML_CPU_ARM_ARCH: "armv8.2-a+dotprod+fp16"}
+    cpu_flags: "-march=armv8.2-a+dotprod+fp16"
+    memory_profile: high_memory
+    optimization: balanced
+    recommended_quantization: [Q4_K_M, Q4_0, IQ4_NL, Q5_K_M, Q6_K, Q8_0]
+    note: "Both kinds of cores have the dot product, so every recommended type is repacked; Q5_K_M to Q8_0 for the boards with more memory. Threads: without a number of yours llama.cpp takes one per core, the slow cores included."
+
+  sun55i-t527:
+    arch: arm64
+    cpu: cortex-a55
+    cpu_features: [neon, dotprod, fp16]
+    cmake_options: {GGML_NATIVE: "OFF", GGML_CPU_ARM_ARCH: "armv8.2-a+dotprod+fp16"}
+    cpu_flags: "-march=armv8.2-a+dotprod+fp16"
+    memory_profile: low_memory
+    optimization: size
+    recommended_quantization: [Q4_0, IQ4_NL, Q4_K_M]
+    note: "Eight Cortex-A55 with the dot product: Q4_0, IQ4_NL and Q4_K_M are repacked. Threads: the eight cores (llama.cpp's default)."
+
+  rk3399:
+    arch: arm64
+    cpu: cortex-a72.cortex-a53
+    cpu_features: [neon]   # Armv8-A: no dot product, no FP16 arithmetic
+    cmake_options: {GGML_NATIVE: "OFF", GGML_CPU_ARM_ARCH: "armv8-a"}
+    cpu_flags: "-march=armv8-a"
+    memory_profile: low_memory
+    optimization: size
+    recommended_quantization: [Q4_K_M, IQ4_XS, Q4_0]
+    note: "Nothing is repacked on the Cortex-A72 and A53, so quality per bit decides. The chip has no NPU. Threads: without a number of yours llama.cpp takes one per core, the slow cores included."
+
+  sun50i-h6:
+    arch: arm64
+    cpu: cortex-a53
+    cpu_features: [neon]   # Armv8-A: no dot product, no FP16 arithmetic
+    cmake_options: {GGML_NATIVE: "OFF", GGML_CPU_ARM_ARCH: "armv8-a"}
+    cpu_flags: "-march=armv8-a"
+    memory_profile: low_memory
+    optimization: size
+    recommended_quantization: [Q4_K_M, IQ4_XS, Q4_0]
+    note: "Nothing is repacked on the Cortex-A53, so quality per bit decides; IQ4_XS for the boards with 1 GB or less. Threads: the four cores (llama.cpp's default)."
+
 # Framework requirements
 requirements:
   framework:
@@ -299,20 +387,99 @@ capabilities:
       ram_max_gb: 1
       examples: ["Raspberry Pi Zero 2 W", "Raspberry Pi 3 Model B", "Raspberry Pi 3 Model B+", "Compute Module 3"]
     sm1:
-      label: "Amlogic S905X3 (SM1, 4x Cortex-A55)"
+      label: "Amlogic S905X3, S905D3 (SM1, 4x Cortex-A55)"
       cpu: "4x Cortex-A55"
       ram_max_gb: 4
-      examples: ["Banana Pi BPI-M5", "Banana Pi BPI-M2 Pro"]
+      examples: ["Banana Pi BPI-M5", "Banana Pi BPI-M2 Pro", "Orange Pi 3 Plus"]
     sun50i-h616:
       label: "Allwinner H616 (4x Cortex-A53)"
       cpu: "4x Cortex-A53"
       ram_max_gb: 4
-      examples: ["Orange Pi Zero 2", "Orange Pi Zero 3 (Orange Pi's kernel)", "Orange Pi Zero 2W (Orange Pi's kernel)"]
+      examples: ["Orange Pi Zero 2", "Orange Pi 400", "Orange Pi Zero 3 (Orange Pi's kernel)",
+                 "Orange Pi Zero 2W (Orange Pi's kernel)"]
     sun50i-h618:
       label: "Allwinner H618 (4x Cortex-A53)"
       cpu: "4x Cortex-A53"
       ram_max_gb: 4
-      examples: ["Orange Pi Zero 3", "Orange Pi Zero 2W", "Banana Pi BPI-M4 Berry", "Banana Pi BPI-M4 Zero"]
+      examples: ["Orange Pi Zero 3", "Orange Pi Zero 3 Plus", "Orange Pi Zero 2W", "Banana Pi BPI-M4 Berry",
+                 "Banana Pi BPI-M4 Zero"]
+    sun60i-a733:
+      label: "Allwinner A733 (2x Cortex-A76 + 6x Cortex-A55)"
+      cpu: "2x Cortex-A76 + 6x Cortex-A55"
+      ram_max_gb: 16
+      examples: ["Orange Pi 4 Pro", "Orange Pi Zero 3W", "Orange Pi Zero 4", "Radxa Cubie A7A", "Radxa Cubie A7Z",
+                 "Radxa Cubie A7S"]
+    sun55i-t527:
+      label: "Allwinner T527 (8x Cortex-A55)"
+      cpu: "8x Cortex-A55"
+      ram_max_gb: 4
+      examples: ["Orange Pi 4A", "Avaota A1", "Radxa Cubie A5E (A527)"]
+    rk3399:
+      label: "Rockchip RK3399 (2x Cortex-A72 + 4x Cortex-A53, no NPU)"
+      cpu: "2x Cortex-A72 + 4x Cortex-A53"
+      ram_max_gb: 4
+      examples: ["Orange Pi 4", "Orange Pi 4B", "Orange Pi 4 LTS", "Orange Pi 800", "Orange Pi RK3399",
+                 "Radxa ROCK Pi 4"]
+    sun50i-h6:
+      label: "Allwinner H6 (4x Cortex-A53)"
+      cpu: "4x Cortex-A53"
+      ram_max_gb: 2
+      examples: ["Orange Pi 3", "Orange Pi 3 LTS", "Orange Pi Lite 2", "Orange Pi One Plus", "Orange Pi PC 2 (H5)",
+                 "Orange Pi Prime (H5)", "Orange Pi Zero Plus (H5)", "Orange Pi Win (A64)"]
+  # Chips and names of chips without a board of their own, served by a board above (schema: BoardVariant). The makers'
+  # own kernels (Allwinner's BSP, the last entry of the device tree's compatible: arm,sun60iw2p1) name a chip by its
+  # generation, mainline Linux by its model; a probe under either name finds the board.
+  variants:
+    sun50iw9p1:
+      board: sun50i-h616
+      label: "sun50iw9p1 (Allwinner's own kernel): the H616 profile"
+      reason: "The name Allwinner's own kernel gives the H616 and the H618; both have the same four Cortex-A53."
+      source: "Orange Pi's linux-orangepi, branches orange-pi-4.9-sun50iw9 and orange-pi-5.4-sun50iw9: sun50i-h616-orangepi-zero2.dts, sun50i-h616-orangepi-zero3.dts"
+    sun60iw2p1:
+      board: sun60i-a733
+      label: "sun60iw2p1 (Allwinner's own kernel): the A733 profile"
+      reason: "The name Allwinner's own kernel gives the A733, the same chip."
+      source: "Orange Pi's linux-orangepi, branches orange-pi-5.15-sun60iw2 and orange-pi-6.6-sun60iw2: sun60iw2p1.dtsi"
+    sun55iw3p1:
+      board: sun55i-t527
+      label: "sun55iw3p1 (Allwinner's own kernel): the T527 profile"
+      reason: "The name Allwinner's own kernel gives the T527, A527 and A523 alike; all three have the same eight Cortex-A55."
+      source: "Orange Pi's linux-orangepi, branch orange-pi-5.15-sun55iw3: sun55i-t527-orangepi-4a.dts; Linux sun55i-a523.dtsi"
+    sun55i-a527:
+      board: sun55i-t527
+      label: "Allwinner A527 (8x Cortex-A55): the T527 profile"
+      reason: "The same eight Cortex-A55 as the T527: mainline Linux builds the boards of both on sun55i-a523.dtsi."
+      source: "Linux sun55i-a527-cubie-a5e.dts, sun55i-t527-avaota-a1.dts, sun55i-a523.dtsi"
+    sun55i-a523:
+      board: sun55i-t527
+      label: "Allwinner A523 (8x Cortex-A55): the T527 profile"
+      reason: "The same eight Cortex-A55 as the T527: mainline Linux describes the A523, A527 and T527 in one file."
+      source: "Linux sun55i-a523.dtsi"
+    sun50iw6p1:
+      board: sun50i-h6
+      label: "sun50iw6p1 (Allwinner's own kernel): the H6 profile"
+      reason: "The name Allwinner's own kernel gives the H6, the same chip."
+      source: "Orange Pi's linux-orangepi, branch orange-pi-4.9-sun50iw6: sun50i-h6-orangepi-3-lts.dts"
+    sun50i-h5:
+      board: sun50i-h6
+      label: "Allwinner H5 (4x Cortex-A53): the H6 profile"
+      reason: "The same four Cortex-A53 as the H6 and at most 2 GB of memory, so the same build runs on it."
+      source: "Linux sun50i-h5.dtsi, sun50i-h6.dtsi; Orange Pi PC 2, Prime"
+    sun50iw2p1:
+      board: sun50i-h6
+      label: "sun50iw2p1 (Allwinner's own kernel): the H6 profile"
+      reason: "The name Allwinner's own kernel gives the H5, which has the same four Cortex-A53 as the H6."
+      source: "Orange Pi's linux-orangepi, branch orange-pi-3.10-sun50iw2: sun50i-h5-orangepi-pc2.dts"
+    sun50i-a64:
+      board: sun50i-h6
+      label: "Allwinner A64 (4x Cortex-A53): the H6 profile"
+      reason: "The same four Cortex-A53 as the H6 and at most 2 GB of memory, so the same build runs on it."
+      source: "Linux sun50i-a64.dtsi, sun50i-h6.dtsi; Orange Pi Win"
+    sun50iw1p1:
+      board: sun50i-h6
+      label: "sun50iw1p1 (Allwinner's own kernel): the H6 profile"
+      reason: "The name Allwinner's own kernel gives the A64, which has the same four Cortex-A53 as the H6."
+      source: "Orange Pi's linux-orangepi, branch orange-pi-3.10-sun50iw2: sun50iw1p1.dtsi"
   formats:
     gguf:
       label: "GGUF (llama.cpp, CPU)"
@@ -324,13 +491,14 @@ capabilities:
       board_default_quantization:
         bcm2837: IQ4_XS   # 512 MB: the smallest 4-bit type
         sm1: Q4_0         # repacked for the Cortex-A55's dot product, as on Rockchip's RK3566
+        sun55i-t527: Q4_0 # the same core
       imatrix: true
       needs_imatrix: [IQ1_S, IQ1_M, IQ2_XXS, IQ2_XS, IQ2_S, IQ2_M, IQ3_XXS, IQ3_XS, Q2_K_S]
       dataset: optional
       dataset_kind: text
       aliases: {FP16: F16, FP32: F32, INT8: Q8_0, Q8: Q8_0, INT4: Q4_K_M, Q4: Q4_K_M, Q5: Q5_K_M,
                 Q3_K: Q3_K_M, Q4_K: Q4_K_M, Q5_K: Q5_K_M}   # config_module.sh normalize_gguf_type
-      notes: "Runs on the CPU of the board with llama.cpp; no vendor SDK. On the Raspberry Pi 5 and the Amlogic S905X3 Q4_0, IQ4_NL, Q8_0 and the K types from Q4_K to Q6_K are repacked for the dot product kernels."
+      notes: "Runs on the CPU of the board with llama.cpp; no vendor SDK. On the boards with Cortex-A76 or Cortex-A55 cores (Raspberry Pi 5, Amlogic S905X3, Allwinner A733 and T527) Q4_0, IQ4_NL, Q8_0 and the K types from Q4_K to Q6_K are repacked for the dot product kernels."
 
 # Benchmark rows (schema: BenchmarkEntry): none shipped, since no estimate is shown as a measurement. A board test of
 # a build of this target (llama-bench on the board, device_tests.json) shows up as a measured row by itself.

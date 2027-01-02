@@ -1,14 +1,16 @@
 """The generic ARM64 CPU target (targets/ARM64; DESIGN, "Targets, hardware and templates", the row of the target).
 
 - Its target.yml validates; its board profiles (bcm2711: Raspberry Pi 4, bcm2712: Raspberry Pi 5, bcm2837: Raspberry
-  Pi Zero 2 W, sm1: Amlogic S905X3, sun50i-h616 and sun50i-h618: Allwinner H616 and H618) pass the existing profile
+  Pi Zero 2 W, sm1: Amlogic S905X3, sun50i-h616, sun50i-h618 and sun50i-h6: Allwinner H616, H618 and H6,
+  sun55i-t527 and sun60i-a733: Allwinner T527 and A733, rk3399) pass the existing profile
   rules and are the build recipe's plan for each SoC; the target side is ordered for each board.
 - A build for each board plans the expected compiler and CMake options in the stage modules, with or without the
   board's probe, and makes the board package (llama-cli and llama-server cross-built); what the target cannot build is
   refused with the reason.
 - A probe of a Raspberry Pi 4, 5 and Zero 2 W maps to the right board; the recipe plans the device runtime of each
   probe as the board's profile says. A probe of an Orange Pi or Banana Pi board maps to the board of its SoC, in this
-  target or in Rockchip's, also when its kernel names an RK3588S or only the board's name is known.
+  target or in Rockchip's, also when its kernel names an RK3588S, writes Allwinner's own name of the
+  chip or only the board's name is known.
 - The Zero 2 W's 512 MB: the existing memory rules (the board measurement) refuse a model that does not fit and give a
   small model its context.
 - A build request passes the pre-flight check without SDK findings; the target shows in the CLI, the Builder and the
@@ -40,7 +42,9 @@ PI4_FLAGS = "armv8-a"
 PI5_FLAGS = "armv8.2-a+dotprod+fp16"
 BOARDS = {"bcm2711": ("Cortex-A72", PI4_FLAGS), "bcm2712": ("Cortex-A76", PI5_FLAGS),
           "bcm2837": ("Cortex-A53", PI4_FLAGS), "sm1": ("Cortex-A55", PI5_FLAGS),
-          "sun50i-h616": ("Cortex-A53", PI4_FLAGS), "sun50i-h618": ("Cortex-A53", PI4_FLAGS)}
+          "sun50i-h616": ("Cortex-A53", PI4_FLAGS), "sun50i-h618": ("Cortex-A53", PI4_FLAGS),
+          "sun60i-a733": ("Cortex-A55+Cortex-A76", PI5_FLAGS), "sun55i-t527": ("Cortex-A55", PI5_FLAGS),
+          "rk3399": ("Cortex-A53+Cortex-A72", PI4_FLAGS), "sun50i-h6": ("Cortex-A53", PI4_FLAGS)}
 PAD = {"STUB_PAD": 1 << 20}   # the package's input check of 1.x wants a model of at least 1 MiB
 
 
@@ -61,7 +65,7 @@ def targets_manager(folder: Path = REPO_ROOT / "targets"):
 
 def test_the_target_validates_and_needs_no_sdk():
     check = targets_manager().validate("arm64")
-    assert check.valid and check.target_id == "ARM64" and check.boards == 6 and check.formats == ("gguf",)
+    assert check.valid and check.target_id == "ARM64" and check.boards == 10 and check.formats == ("gguf",)
     c = caps()
     assert list(c.boards) == list(BOARDS) and c.default_board == "bcm2712"
     assert c.boards["bcm2711"].ram_max_gb == 8 and c.boards["bcm2712"].ram_max_gb == 16
@@ -71,6 +75,10 @@ def test_the_target_validates_and_needs_no_sdk():
     assert gguf.sdk is None, "a CPU target asks nothing of the board before a build"
     assert gguf.default_for("bcm2711") == gguf.default_for("bcm2712") == "Q4_K_M"
     assert gguf.default_for("sun50i-h616") == gguf.default_for("sun50i-h618") == "Q4_K_M"
+    assert c.boards["sun60i-a733"].ram_max_gb == 16 and c.boards["sun50i-h6"].ram_max_gb == 2
+    assert c.boards["sun55i-t527"].ram_max_gb == c.boards["rk3399"].ram_max_gb == 4
+    assert gguf.default_for("sun55i-t527") == "Q4_0" and gguf.default_for("sun60i-a733") == "Q4_K_M"
+    assert gguf.default_for("rk3399") == gguf.default_for("sun50i-h6") == "Q4_K_M"
     assert gguf.default_for("bcm2837") == "IQ4_XS" and gguf.default_for("sm1") == "Q4_0"
     assert c.normalize("gguf", "BCM2837", None) == ("gguf", "bcm2837", "IQ4_XS")
     assert c.normalize("gguf", None, None) == ("gguf", "bcm2712", "Q4_K_M")
@@ -108,9 +116,13 @@ def test_the_config_stage_s_board_defaults_are_the_board_profiles():
     assert set(table) == set(profiles) == set(caps().boards)
     for board, (cpu, cores, features) in table.items():
         prof = profiles[board]
-        assert (cpu, ["neon", *features]) == (prof.cpu, prof.cpu_features), board
+        # the probe joins two kinds of cores with "+" in the order of their numbers, GCC with "." and the fast one first
+        assert sorted(cpu.split("+")) == sorted(prof.cpu.split(".")), board
+        assert ["neon", *features] == prof.cpu_features, board
         cpu_text = caps().boards[board].cpu
-        assert cpu_text is not None and f"{cores}x" in cpu_text, board
+        assert cpu_text is not None, board
+        assert sum(int(n) for n in re.findall(r"(\d+)x ", cpu_text)) == cores, board
+        assert all(f"Cortex-{core.rpartition('-')[2].upper()}" in cpu_text for core in cpu.split("+")), board
 
 
 def test_every_board_profile_passes_the_profile_rules_and_is_the_recipe_s_plan():
@@ -128,7 +140,11 @@ def test_every_board_profile_passes_the_profile_rules_and_is_the_recipe_s_plan()
     ("bcm2837", "cortex-a53", ["neon"], PI4_FLAGS),
     ("sm1", "cortex-a55", ["neon", "dotprod", "fp16"], PI5_FLAGS),
     ("sun50i-h616", "cortex-a53", ["neon"], PI4_FLAGS),
-    ("sun50i-h618", "cortex-a53", ["neon"], PI4_FLAGS)])
+    ("sun50i-h618", "cortex-a53", ["neon"], PI4_FLAGS),
+    ("sun60i-a733", "cortex-a76.cortex-a55", ["neon", "dotprod", "fp16"], PI5_FLAGS),
+    ("sun55i-t527", "cortex-a55", ["neon", "dotprod", "fp16"], PI5_FLAGS),
+    ("rk3399", "cortex-a72.cortex-a53", ["neon"], PI4_FLAGS),
+    ("sun50i-h6", "cortex-a53", ["neon"], PI4_FLAGS)])
 def test_each_board_has_its_cores_options_and_flags(board, cpu, features, arch):
     prof = bp.board_data(meta()).optimization_profiles[board]
     assert (prof.arch, prof.cpu, prof.cpu_features) == ("arm64", cpu, features)
@@ -145,7 +161,11 @@ def test_each_board_has_its_cores_options_and_flags(board, cpu, features, arch):
     ("bcm2837", "low_memory", "size", ["IQ4_XS", "IQ3_M", "IQ2_M", "Q4_0"]),
     ("sm1", "low_memory", "size", ["Q4_0", "IQ4_NL", "Q4_K_M"]),
     ("sun50i-h616", "low_memory", "size", ["Q4_K_M", "IQ4_XS", "Q4_0"]),
-    ("sun50i-h618", "low_memory", "size", ["Q4_K_M", "IQ4_XS", "Q4_0"])])
+    ("sun50i-h618", "low_memory", "size", ["Q4_K_M", "IQ4_XS", "Q4_0"]),
+    ("sun60i-a733", "high_memory", "balanced", ["Q4_K_M", "Q4_0", "IQ4_NL", "Q5_K_M", "Q6_K", "Q8_0"]),
+    ("sun55i-t527", "low_memory", "size", ["Q4_0", "IQ4_NL", "Q4_K_M"]),
+    ("rk3399", "low_memory", "size", ["Q4_K_M", "IQ4_XS", "Q4_0"]),
+    ("sun50i-h6", "low_memory", "size", ["Q4_K_M", "IQ4_XS", "Q4_0"])])
 def test_the_target_side_is_ordered_for_each_board(board, memory, level, order):
     prof = bp.board_data(meta()).optimization_profiles[board]
     assert prof.memory_profile == memory and prof.recommended_quantization == order
@@ -153,7 +173,9 @@ def test_the_target_side_is_ordered_for_each_board(board, memory, level, order):
     assert caps().formats["gguf"].default_for(board) == order[0], "the board's default is its first recommendation"
     offered = bp.ordered_quantizations(caps().formats["gguf"].quantizations_for(board), prof)
     assert offered[:len(order)] == order and set(offered) == set(caps().formats["gguf"].quantizations)
-    assert prof.note is not None and "Threads: the four cores" in prof.note
+    threads = {"sun55i-t527": "Threads: the eight cores", "sun60i-a733": "the slow cores included",
+               "rk3399": "the slow cores included"}.get(board, "Threads: the four cores")
+    assert prof.note is not None and threads in prof.note
 
 
 def test_the_pi5_s_recommendations_are_the_types_llama_cpp_repacks_with_the_dot_product():
@@ -357,7 +379,9 @@ def probe_of(soc: str, board_model: str, vendor: str = ""):
 # sun50i-h618-orangepi-zero2w.dts, sun50i-h616-orangepi-zero2.dts, meson-sm1-bananapi-m5.dts,
 # meson-sm1-bananapi-m2-pro.dts, rk3588s-orangepi-5.dts, rk3588-orangepi-5-plus.dts, rk3566-orangepi-3b-v2.1.dts,
 # rk3568-bpi-r2-pro.dts) and Orange Pi's own kernel (linux-orangepi: the H618 boards name the sun50i-h616, the RK3588S
-# boards rockchip,rk3588).
+# boards rockchip,rk3588). Allwinner's own kernels name the chip's generation (capabilities.variants): linux-orangepi's
+# sun60iw2p1.dtsi, sun55i-t527-orangepi-4a.dts, sun50i-h6-orangepi-3-lts.dts, sun50i-h5-orangepi-pc2.dts and
+# sun50i-h616-orangepi-zero3.dts of the 5.4 kernel; an H6 board's model is only "sun50iw6" there.
 @pytest.mark.parametrize("vendor, soc, model, target, board", [
     ("allwinner", "sun50i-h618", "OrangePi Zero3", "ARM64", "sun50i-h618"),
     ("allwinner", "sun50i-h618", "OrangePi Zero 2W", "ARM64", "sun50i-h618"),
@@ -365,6 +389,24 @@ def probe_of(soc: str, board_model: str, vendor: str = ""):
     ("allwinner", "sun50i-h616", "OrangePi Zero3", "ARM64", "sun50i-h616"),
     ("amlogic", "sm1", "Banana Pi BPI-M5", "ARM64", "sm1"),
     ("amlogic", "sm1", "Banana Pi BPI-M2-PRO", "ARM64", "sm1"),
+    ("amlogic", "sm1", "Orange Pi 3 Plus", "ARM64", "sm1"),
+    ("arm", "sun50iw9p1", "Orange Pi Zero 3", "ARM64", "sun50i-h616"),
+    ("allwinner", "sun60i-a733", "Orange Pi 4 Pro", "ARM64", "sun60i-a733"),
+    ("allwinner", "sun60i-a733", "Radxa Cubie A7A", "ARM64", "sun60i-a733"),
+    ("arm", "sun60iw2p1", "sun60iw2", "ARM64", "sun60i-a733"),
+    ("allwinner", "sun55i-t527", "OrangePi 4A", "ARM64", "sun55i-t527"),
+    ("arm", "sun55iw3p1", "sun55iw3", "ARM64", "sun55i-t527"),
+    ("allwinner", "sun55i-a527", "Radxa Cubie A5E", "ARM64", "sun55i-t527"),
+    ("rockchip", "rk3399", "OrangePi 4 LTS", "ARM64", "rk3399"),
+    ("rockchip", "rk3399", "Orange Pi 800 Keyboard", "ARM64", "rk3399"),
+    ("allwinner", "sun50i-h6", "OrangePi 3", "ARM64", "sun50i-h6"),
+    ("arm", "sun50iw6p1", "sun50iw6", "ARM64", "sun50i-h6"),
+    ("allwinner", "sun50i-h5", "Xunlong Orange Pi PC 2", "ARM64", "sun50i-h6"),
+    ("arm", "sun50iw2p1", "Orange Pi Pc 2", "ARM64", "sun50i-h6"),
+    ("allwinner", "sun50i-a64", "OrangePi Win/Win Plus", "ARM64", "sun50i-h6"),
+    ("rockchip", "rk3588", "RK3588S Orange Pi CM5 Tablet", "Rockchip", "rk3588"),
+    ("rockchip", "rk3588", "RK3588 OPi Ai Max", "Rockchip", "rk3588"),
+    ("rockchip", "rk3566", "Rockchip RK3566 Orange Pi CM4 Board", "Rockchip", "rk3566"),
     ("rockchip", "rk3588s", "Xunlong Orange Pi 5", "Rockchip", "rk3588"),
     ("rockchip", "rk3588", "Orange Pi 5", "Rockchip", "rk3588"),
     ("rockchip", "rk3588", "Xunlong Orange Pi 5 Plus", "Rockchip", "rk3588"),
@@ -405,7 +447,45 @@ def test_a_kernel_that_names_no_known_soc_finds_the_board_by_its_name_only_when_
     by_name = match_target(probe_of("g12a", "Banana Pi BPI-M5", "amlogic"), tm)
     assert by_name is not None
     assert (by_name.target, by_name.board) == ("ARM64", "sm1") and "known board" in by_name.reason
-    assert match_target(probe_of("sun55iw3p1", "sun55iw3", "arm"), tm) is None, "the Orange Pi 4A is left out"
+    assert match_target(probe_of("sun50iw10p1", "sun50iw10", "arm"), tm) is None, "no board has this chip"
+
+
+def test_the_known_boards_of_orange_pi_are_named_under_their_soc():
+    """Every Orange Pi board of Orange Pi's own build system (orangepi-build, external/config/boards) with a chip of
+    the two targets that the lists lacked is in the list of known boards of its SoC."""
+    known = {board: set(info.examples) for board, info in caps().boards.items()}
+    rockchip = yaml.safe_load((REPO_ROOT / "targets" / "Rockchip" / "target.yml").read_text(encoding="utf-8"))
+    known |= {board: set(info["examples"]) for board, info in rockchip["capabilities"]["boards"].items()}
+    for board, names in {
+            "rk3588": {"Orange Pi CM5 Tablet", "Orange Pi Tab", "Orange Pi 900", "Orange Pi AI Max"},
+            "rk3576": {"Orange Pi 4 Ultra", "Orange Pi Zero 3W Pro"}, "rk3566": {"Orange Pi 3B", "Orange Pi CM4"},
+            "sun50i-h616": {"Orange Pi Zero 2", "Orange Pi 400"},
+            "sun50i-h618": {"Orange Pi Zero 3", "Orange Pi Zero 3 Plus", "Orange Pi Zero 2W"},
+            "sm1": {"Orange Pi 3 Plus"}, "sun55i-t527": {"Orange Pi 4A"},
+            "sun60i-a733": {"Orange Pi 4 Pro", "Orange Pi Zero 3W", "Orange Pi Zero 4"},
+            "rk3399": {"Orange Pi 4", "Orange Pi 4B", "Orange Pi 4 LTS", "Orange Pi 800"},
+            "sun50i-h6": {"Orange Pi 3", "Orange Pi 3 LTS", "Orange Pi Lite 2", "Orange Pi One Plus"}}.items():
+        assert names <= known[board], board
+
+
+def test_every_other_name_of_a_chip_finds_its_board_for_a_match_a_build_and_a_stored_probe(tmp_path):
+    """`capabilities.variants` of this target: the names Allwinner's own kernels write and the chips with the same
+    cores; each says why and where that comes from."""
+    from orchestrator.runtime.probe_service import HardwareProbes
+    from orchestrator.runtime.profile import ProfileStore
+    c = caps()
+    assert {chip: entry.board for chip, entry in c.variants.items()} == {
+        "sun50iw9p1": "sun50i-h616", "sun60iw2p1": "sun60i-a733", "sun55iw3p1": "sun55i-t527",
+        "sun55i-a527": "sun55i-t527", "sun55i-a523": "sun55i-t527", "sun50iw6p1": "sun50i-h6",
+        "sun50i-h5": "sun50i-h6", "sun50iw2p1": "sun50i-h6", "sun50i-a64": "sun50i-h6", "sun50iw1p1": "sun50i-h6"}
+    for chip, entry in c.variants.items():
+        assert entry.reason and entry.source, chip
+        assert c.normalize("gguf", chip, None) == ("gguf", entry.board, c.formats["gguf"].default_for(entry.board))
+    ProfileStore(tmp_path).save_device("00000000000000d6", probe_of("sun60iw2p1", "sun60iw2", "arm"), label="opi4pro")
+    probes = HardwareProbes(tmp_path)
+    stored = probes.for_board("sun60i-a733", c.variants_of("sun60i-a733"))
+    assert stored is not None and stored.probe_id == "00000000000000d6"
+    assert probes.for_board("sun55i-t527", c.variants_of("sun55i-t527")) is None
 
 
 def test_an_rk3582_board_is_the_board_rk3588_also_when_its_kernel_names_the_rk3582():

@@ -43,7 +43,7 @@ runtimes stay yours to install (see [The board](#the-board)).
 |---|---|---|---|
 | Rockchip | official | RK3566, RK3568, RK3576, RK3588 | GGUF, RKLLM, RKNN |
 | NVIDIA GPUs, AMD (Ryzen Z1 Extreme) | planned ([roadmap](docs/ROADMAP.md)) | – | – |
-| Generic ARM64 CPU (`ARM64`) | official | `bcm2711` (Raspberry Pi 4), `bcm2712` (Raspberry Pi 5), `bcm2837` (Raspberry Pi Zero 2 W), `sm1` (Amlogic S905X3), `sun50i-h616`, `sun50i-h618` (Allwinner H616, H618) | GGUF |
+| Generic ARM64 CPU (`ARM64`) | official | `bcm2711` (Raspberry Pi 4), `bcm2712` (Raspberry Pi 5), `bcm2837` (Raspberry Pi Zero 2 W), `sm1` (Amlogic S905X3, S905D3), `sun50i-h616`, `sun50i-h618`, `sun50i-h6` (Allwinner H616, H618, H6), `sun55i-t527`, `sun60i-a733` (Allwinner T527, A733), `rk3399` (Rockchip RK3399) | GGUF |
 
 You can add other hardware yourself: [docs/Module_Developer_Guide.md](docs/Module_Developer_Guide.md).
 
@@ -54,10 +54,10 @@ The GUI, the CLI, Ditto and the MCP server offer exactly these options and rejec
 
 | Board (`--board`) | CPU | NPU | RAM (max.) | Example boards |
 |---|---|---|---|---|
-| `rk3566` | 4× Cortex-A55 | 1 TOPS | 8 GB | Radxa ZERO 3W, Radxa CM3, ROCK 3C, Orange Pi 3B |
+| `rk3566` | 4× Cortex-A55 | 1 TOPS | 8 GB | Radxa ZERO 3W, Radxa CM3, ROCK 3C, Orange Pi 3B, CM4 |
 | `rk3568` | 4× Cortex-A55 | 1 TOPS | 8 GB | ROCK 3A, Radxa E25, Banana Pi BPI-R2 Pro |
-| `rk3576` | 4× Cortex-A72 + 4× Cortex-A53 | 6 TOPS | 16 GB | Radxa ROCK 4D, Banana Pi BPI-M5 Pro, BPI-CM5 Pro |
-| `rk3588` | 4× Cortex-A76 + 4× Cortex-A55 | 6 TOPS | 32 GB | Radxa ROCK 5B, 5B+, 5T, 5 ITX, ROCK 5A, 5C, CM5 (RK3588S), ROCK 5C Lite, E52C, E54C (RK3582), Orange Pi 5, 5B, 5 Pro, CM5 (RK3588S), Orange Pi 5 Plus, 5 Max, 5 Ultra, Banana Pi BPI-M7, BPI-W3, BPI-M7S (RK3588S) |
+| `rk3576` | 4× Cortex-A72 + 4× Cortex-A53 | 6 TOPS | 16 GB | Radxa ROCK 4D, Orange Pi 4 Ultra, Zero 3W Pro, Banana Pi BPI-M5 Pro, BPI-CM5 Pro |
+| `rk3588` | 4× Cortex-A76 + 4× Cortex-A55 | 6 TOPS | 32 GB | Radxa ROCK 5B, 5B+, 5T, 5 ITX, ROCK 5A, 5C, CM5 (RK3588S), ROCK 5C Lite, E52C, E54C (RK3582), Orange Pi 5, 5B, 5 Pro, CM5, CM5 Tablet, Tab (RK3588S), Orange Pi 5 Plus, 5 Max, 5 Ultra, 900, AI Max, Banana Pi BPI-M7, BPI-W3, BPI-M7S (RK3588S) |
 
 A board with an RK3588S is an `rk3588`: its probe finds that board whether its kernel names the SoC `rk3588s`
 (mainline Linux) or `rk3588` (Orange Pi's own kernel). An RK3582 (two Cortex-A76, four Cortex-A55, an NPU of up to
@@ -108,14 +108,25 @@ hardware probe reports, so a probed board finds its board by itself.
 | `bcm2711` | 4× Cortex-A72 (Armv8-A) | `-march=armv8-a` | 8 GB | `Q4_K_M`, `Q4_0`, `IQ4_XS`, `Q5_K_M` | Raspberry Pi 4 Model B, Pi 400, Compute Module 4 |
 | `bcm2712` (default) | 4× Cortex-A76 (Armv8.2-A, dot product, FP16) | `-march=armv8.2-a+dotprod+fp16` | 16 GB | `Q4_K_M`, `Q4_0`, `IQ4_NL`, `Q5_K_M`, `Q6_K`, `Q8_0` | Raspberry Pi 5, Pi 500, Compute Module 5 |
 | `bcm2837` | 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 512 MB (Pi 3: 1 GB) | `IQ4_XS`, `IQ3_M`, `IQ2_M`, `Q4_0` | Raspberry Pi Zero 2 W; Raspberry Pi 3 Model B, B+, Compute Module 3 |
-| `sm1` | 4× Cortex-A55 (Armv8.2-A, dot product, FP16) | `-march=armv8.2-a+dotprod+fp16` | 4 GB | `Q4_0`, `IQ4_NL`, `Q4_K_M` | Banana Pi BPI-M5, BPI-M2 Pro (Amlogic S905X3) |
-| `sun50i-h616` | 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 4 GB | `Q4_K_M`, `IQ4_XS`, `Q4_0` | Orange Pi Zero 2; Orange Pi Zero 3 and Zero 2W on Orange Pi's own kernel |
-| `sun50i-h618` | 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 4 GB | `Q4_K_M`, `IQ4_XS`, `Q4_0` | Orange Pi Zero 3, Zero 2W, Banana Pi BPI-M4 Berry, BPI-M4 Zero |
+| `sm1` | 4× Cortex-A55 (Armv8.2-A, dot product, FP16) | `-march=armv8.2-a+dotprod+fp16` | 4 GB | `Q4_0`, `IQ4_NL`, `Q4_K_M` | Banana Pi BPI-M5, BPI-M2 Pro (Amlogic S905X3), Orange Pi 3 Plus (S905D3) |
+| `sun50i-h616` | 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 4 GB | `Q4_K_M`, `IQ4_XS`, `Q4_0` | Orange Pi Zero 2, 400; Orange Pi Zero 3 and Zero 2W on Orange Pi's own kernel |
+| `sun50i-h618` | 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 4 GB | `Q4_K_M`, `IQ4_XS`, `Q4_0` | Orange Pi Zero 3, Zero 3 Plus, Zero 2W, Banana Pi BPI-M4 Berry, BPI-M4 Zero |
+| `sun60i-a733` | 2× Cortex-A76 + 6× Cortex-A55 (Armv8.2-A, dot product, FP16) | `-march=armv8.2-a+dotprod+fp16` | 16 GB | `Q4_K_M`, `Q4_0`, `IQ4_NL`, `Q5_K_M`, `Q6_K`, `Q8_0` | Orange Pi 4 Pro, Zero 3W, Zero 4, Radxa Cubie A7A, A7Z, A7S (Allwinner A733) |
+| `sun55i-t527` | 8× Cortex-A55 (Armv8.2-A, dot product, FP16) | `-march=armv8.2-a+dotprod+fp16` | 4 GB | `Q4_0`, `IQ4_NL`, `Q4_K_M` | Orange Pi 4A, Avaota A1 (Allwinner T527), Radxa Cubie A5E (A527) |
+| `rk3399` | 2× Cortex-A72 + 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 4 GB | `Q4_K_M`, `IQ4_XS`, `Q4_0` | Orange Pi 4, 4B, 4 LTS, 800, Radxa ROCK Pi 4 |
+| `sun50i-h6` | 4× Cortex-A53 (Armv8-A) | `-march=armv8-a` | 2 GB | `Q4_K_M`, `IQ4_XS`, `Q4_0` | Orange Pi 3, 3 LTS, Lite 2, One Plus (Allwinner H6), PC 2, Prime, Zero Plus (H5), Win (A64) |
 
 - One format, `gguf`, with the same 35 types as Rockchip; the default is the first recommended type of the board
-  (`Q4_K_M`, `IQ4_XS` on the Zero 2 W, `Q4_0` on the S905X3).
-- On the Raspberry Pi 5 and the S905X3 every recommended type is repacked by llama.cpp for its dot product kernels;
-  the Cortex-A72 and Cortex-A53 have no dot product, so nothing is repacked there and quality per bit decides.
+  (`Q4_K_M`, `IQ4_XS` on the Zero 2 W, `Q4_0` on the S905X3 and the T527).
+- On the boards with Cortex-A76 and A55 cores every recommended type is repacked by llama.cpp for its dot product
+  kernels; the Cortex-A72 and Cortex-A53 have no dot product, so nothing is repacked there and quality per bit decides.
+- Allwinner's own kernels name a chip otherwise than mainline Linux does, for example `sun60iw2p1` for the A733 and
+  `sun55iw3p1` for the T527. The target knows both names (`capabilities.variants`), so the probe finds the board on
+  either kernel. The A527, A523, H5 and A64 are entries of their own there: they have the cores of the T527 and of
+  the H6 and use those boards.
+- The A733 and the RK3399 have fast and slow cores. Without a number llama.cpp starts one thread per core, the slow ones
+  included; finding the faster choice by a measurement on the board is **planned** ([roadmap](docs/ROADMAP.md)).
+- The NPUs of the A733 and the T527 are not used: GGUF models run on the CPU.
 - The Raspberry Pi Zero 2 W has 512 MB for the system and the model: the smallest types come first, a model of about
   1B is at the board's limit even at 2 to 3 bits, and the board measurement (the board test's benchmark) decides
   the context.
@@ -127,9 +138,9 @@ hardware probe reports, so a probed board finds its board by itself.
   warning names its memory against the board's (it will swap and run much slower); the board's start script runs a
   model its measurement says does not fit only with the context you give (`-c`), and the board bundle only after
   your own `--accept-memory-risk` (or the checkbox in the Board bundle window; never an AI).
-- Orange Pi and Banana Pi boards with a Rockchip SoC are boards of the Rockchip target (see above). Not served yet:
-  the Orange Pi 4A (its maker's kernel names no SoC the probe can tell apart), boards with an RK3399, Allwinner H6,
-  A64 or H5 or Amlogic G12B, and RISC-V boards.
+- Orange Pi and Banana Pi boards with a Rockchip SoC are boards of the Rockchip target (see above), except
+  those with an RK3399: that chip has no NPU, so they are boards of this target. Not served yet: boards with an Amlogic
+  G12B and RISC-V boards.
 - **Status:** the target and the profiles are built from each chip's data and the build recipe and are tested in the
   framework's own tests; none of these boards has been run with a build of this target yet (a Raspberry Pi 4 or 5, the
   Zero 2 W, the Allwinner and Amlogic boards). The measured tokens per second that confirm the order of recommended
