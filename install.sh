@@ -661,6 +661,53 @@ find_python() {
     return 1
 }
 
+# Kann PYTHON eine virtuelle Umgebung mit pip anlegen ("-m venv" in venv_from)? Debian und Ubuntu liefern python3 ohne
+# ensurepip; "import venv" allein gelingt dort trotzdem, erst python3-venv bringt ensurepip mit.
+python_venv_ready() {
+    "$PYTHON" -c 'import venv, ensurepip' &> /dev/null
+}
+
+# Das Paket, das einem vorhandenen python3 dafür fehlt; nichts, wo die Distribution es nicht abtrennt (dnf, zypper,
+# pacman, apk).
+python_venv_packages() {
+    case "$PKG" in
+        apt) echo python3-venv ;;
+    esac
+}
+
+# Hält an, weil PYTHON keine virtuelle Umgebung anlegen kann und der Installer das hier nicht ändern konnte.
+python_venv_error() {
+    local pkgs way
+    pkgs="$(python_venv_packages)"
+    way="Installiere die Module venv und ensurepip für dieses Python"
+    if [ -n "$pkgs" ]; then way="Für das python3 der Distribution bringt das Paket $pkgs sie mit; ein anderes Python braucht sie aus seiner eigenen Quelle. Behebe das"; fi
+    if [ "$OFFLINE" = "1" ]; then
+        log_error "Offline (--offline): $PYTHON kann keine virtuelle Umgebung anlegen (ensurepip fehlt), und ohne Netz installiert der Installer nichts nach. Bring ${pkgs:-die Module venv und ensurepip} von einem lokalen Medium mit und starte 'sudo ./install.sh --offline' erneut."
+    fi
+    log_error "$PYTHON kann keine virtuelle Umgebung anlegen: Die Module venv und ensurepip sind nicht vollständig. $way und starte danach 'sudo ./install.sh' erneut.$(pkg_failure_hint)"
+}
+
+# Die virtuelle Umgebung entsteht erst in Schritt 3, nach dem Kopieren der Programmdateien. Darum prüft der Installer
+# schon hier, ob PYTHON sie anlegen kann, und installiert nur das Paket nach, das dafür fehlt.
+ensure_python_venv() {
+    local pkgs=()
+    python_venv_ready && return 0
+    read -r -a pkgs <<< "$(python_venv_packages)"
+    if [ "$OFFLINE" = "1" ] || [ "${#pkgs[@]}" -eq 0 ]; then python_venv_error; fi
+    log_warn "$PYTHON kann keine virtuelle Umgebung anlegen (ensurepip fehlt). Installiere ${pkgs[*]}..."
+    pkg_ready "${pkgs[*]}"
+    if ! pkg_install_as "Python venv" "${pkgs[@]}" || ! python_venv_ready; then python_venv_error; fi
+}
+
+# Offline installiert der Installer weder Python noch rsync: Er nennt, was fehlt, und hält an.
+offline_python_error() {
+    log_error "Offline (--offline): Der Installer braucht ein Python 3.11 bis 3.14, hier gibt es keins, und ohne Netz installiert er keins. Installiere es von einem lokalen Medium ($(python_packages)) und starte 'sudo ./install.sh --offline' erneut."
+}
+
+offline_rsync_error() {
+    log_error "Offline (--offline): rsync fehlt, und ohne Netz installiert der Installer es nicht; ohne rsync wird nichts kopiert. Installiere es von einem lokalen Medium und starte 'sudo ./install.sh --offline' erneut."
+}
+
 python_missing_error() {
     local hint="z. B. Debian 12, Ubuntu 24.04 oder 'uv python install 3.13'"
     if sles_system; then
@@ -727,13 +774,20 @@ python_try_versioned() {
     return 1
 }
 
+# Ein Python, das passt und eine virtuelle Umgebung anlegen kann; was fehlt, kommt aus der Paketverwaltung.
+ensure_python() {
+    ensure_python_version
+    ensure_python_venv
+}
+
 # Ein passendes Python, notfalls über die Paketverwaltung: fehlt python3, die übliche Version der Distribution; passt
 # sie nicht, der Reihe nach eine Version mit Nummer im Namen, bis eine passt. Unter SLES ohne eine davon schaltet der
 # Installer mit der Zustimmung der Person SUSEs Python 3 Module ein und versucht es noch einmal.
-ensure_python() {
+ensure_python_version() {
     local pkgs=()
     find_python && return 0
     [ "$SYSTEM_DETECTED" = "1" ] || detect_system
+    if [ "$OFFLINE" = "1" ]; then offline_python_error; fi
     if ! command -v python3 &> /dev/null; then
         log_warn "Python3 fehlt. Installiere..."
         pkg_ready "Python 3.11 bis 3.14"
@@ -1897,6 +1951,7 @@ deploy_files() {
     # Wir nutzen rsync für sauberes Kopieren (exklusive Müll); fehlt es, über die Paketverwaltung dieses Systems.
     if ! command -v rsync &> /dev/null; then
         pkg_ready "rsync"
+        if [ "$OFFLINE" = "1" ]; then offline_rsync_error; fi
         if ! pkg_install_as "rsync" rsync; then
             log_error "rsync ließ sich mit $(pkg_tool) nicht installieren (Meldungen oben); ohne rsync wird nichts kopiert.$(pkg_failure_hint)"
         fi
@@ -2156,7 +2211,8 @@ preload_wanted() {
 preload_request() {
     local dir="$REPO_ROOT/$PRELOAD_SCRIPTS_DIR_NAME" spec python glibc written=() count answer="" person="${SUDO_USER:-${USER:-}}"
     preload_wanted || return 0
-    find_python || log_error "Offline (--offline) ohne Preload: Für das Preload braucht der Installer hier ein Python 3.11 bis 3.14, und offline installiert er keins. Installiere es von einem lokalen Medium ($(python_packages)) und starte 'sudo ./install.sh --offline' erneut."
+    find_python || offline_python_error
+    python_venv_ready || python_venv_error
     python="$("$PYTHON" -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])')"
     glibc="$(this_glibc)"
     spec="$(mktemp -d)" || log_error "Kein temporärer Ordner für das Rezept des Preloads."
@@ -2235,6 +2291,9 @@ preload_fits() {
 # gemeinsame Teil root und ist für die Gruppe llmcf nur lesbar und ausführbar (share_installation). Vorher bekommt der
 # aufrufende Benutzer den Ordner wie bisher: Ein nur lesbarer Ordner bräche ein Framework, das dort noch schreibt.
 SHARED_GROUP="llmcf"
+# Der andere Name, wenn $SHARED_GROUP schon die eigene Gruppe einer Person ist (choose_shared_group; scripts/uninstall.sh
+# erkennt ihn am Ordner der Installation).
+SHARED_GROUP_ELSE="llmccf"
 INSTALLED_BY_NAME=".lcf-installed-by"
 INSTALLED_STATE_NAME=".lcf-installed-state"
 PERSON_DIR_NAME=".llm-framework"
@@ -2300,9 +2359,38 @@ install_role() {
     fi
 }
 
+# Ist $1 die Hauptgruppe eines Kontos, das nicht das Dienstkonto dieses Installers ist? Linux legt zu einem Konto meist eine
+# Gruppe desselben Namens an, die nur ihm gehört: Wer dort aufgenommen wird, könnte das Home dieser Person lesen (0750).
+group_is_personal() {
+    local gid name
+    gid="$(getent group "$1" 2> /dev/null | cut -d: -f3)"
+    [ -n "$gid" ] || return 1
+    while IFS= read -r name; do
+        if [ -n "$name" ] && ! store_account_mine "$name"; then return 0; fi
+    done < <({ getent passwd; getent passwd "$1"; } 2> /dev/null | awk -F: -v gid="$gid" '$4 == gid { print $1 }')
+    return 1
+}
+
+# Die Gruppe der gemeinsamen Installation: llmcf, außer das ist die eigene Gruppe einer Person; dann $SHARED_GROUP_ELSE.
+# Eine Installation, die schon jener Gruppe gehört, behält sie.
+choose_shared_group() {
+    if [ "$SHARED_GROUP" = "$SHARED_GROUP_ELSE" ]; then return 0; fi
+    if [ -d "$INSTALL_DIR" ] && [ "$(stat -c %G -- "$INSTALL_DIR" 2> /dev/null)" = "$SHARED_GROUP_ELSE" ]; then
+        SHARED_GROUP="$SHARED_GROUP_ELSE"
+        return 0
+    fi
+    group_is_personal "$SHARED_GROUP" || return 0
+    if group_is_personal "$SHARED_GROUP_ELSE"; then
+        log_error "Die Gruppen $SHARED_GROUP und $SHARED_GROUP_ELSE sind hier die eigenen Gruppen von Personen; der Installer nimmt niemanden darin auf. Gib einer davon einen anderen Namen (sudo groupmod -n NEUER_NAME $SHARED_GROUP_ELSE) und starte 'sudo ./install.sh' erneut."
+    fi
+    log_info "Die Gruppe $SHARED_GROUP ist hier die eigene Gruppe einer Person und bleibt unberührt; die gemeinsame Installation nutzt die Gruppe $SHARED_GROUP_ELSE."
+    SHARED_GROUP="$SHARED_GROUP_ELSE"
+}
+
 # Die Gruppe llmcf (angelegt, wenn sie fehlt) mit der Person darin. Die Mitgliedschaft gilt ab der nächsten Anmeldung.
 ensure_shared_group() {
     local person="${SUDO_USER:-${USER:-}}"
+    choose_shared_group
     if ! getent group "$SHARED_GROUP" > /dev/null 2>&1; then
         if command -v groupadd &> /dev/null; then
             groupadd --system "$SHARED_GROUP" || log_error "Die Gruppe $SHARED_GROUP ließ sich nicht anlegen (Meldungen oben)."
@@ -2402,6 +2490,9 @@ person_install() {
 # Container-Build. Kein Fehler hier hält die Installation an: Ohne den Dienst arbeitet das Framework wie bisher im
 # eigenen Konto der Person, und Mojo Oracle sagt, welches von beiden gilt.
 STORE_ACCOUNT="llmcf"
+# Der andere Name, wenn es schon ein Konto $STORE_ACCOUNT gibt, das nicht dieser Installer angelegt hat
+# (choose_store_account; ACCOUNTS in orchestrator/store_service/protocol.py).
+STORE_ACCOUNT_ELSE="llmccf"
 # Der Kommentar des Kontos: Daran erkennt der Uninstaller es als das eigene des Installers (ACCOUNT_COMMENT in
 # orchestrator/Core/uninstall_components.py); ein Konto llmcf ohne ihn entfernt er nie.
 STORE_ACCOUNT_COMMENT="llmcf store service"
@@ -2429,8 +2520,40 @@ nologin_shell() {
     echo /bin/false
 }
 
-# Das Konto llmcf: ein Systemkonto ohne Anmeldung und ohne eigenes Home, mit der Gruppe llmcf als Hauptgruppe. Ein
-# vorhandenes Konto bleibt, wie es ist.
+# Der Kommentar des Kontos $1 (das erste Feld von GECOS); leer, wenn es keins oder keinen gibt.
+store_account_comment() {
+    getent passwd "$1" 2> /dev/null | cut -d: -f5 | cut -d, -f1
+}
+
+# Hat dieser Installer das Konto $1 angelegt (sein Kommentar)?
+store_account_mine() {
+    [ "$(store_account_comment "$1")" = "$STORE_ACCOUNT_COMMENT" ]
+}
+
+# Gibt es ein Konto $1, das nicht dieser Installer angelegt hat (etwa das einer Person, die so heißt)? Der Dienst liefe
+# sonst mit ihren Rechten, und ihre Programme könnten ändern, was eine KI liest (wie install.bat).
+store_account_foreign() {
+    getent passwd "$1" > /dev/null 2>&1 && ! store_account_mine "$1"
+}
+
+# Das Konto des Dienstes: das eigene aus einem früheren Lauf, sonst llmcf, und $STORE_ACCOUNT_ELSE, wenn llmcf jemand
+# anderem gehört. Gehören beide anderen, bleibt es bei llmcf, und store_account_foreign gilt.
+choose_store_account() {
+    if store_account_mine "$STORE_ACCOUNT"; then return 0; fi
+    if store_account_mine "$STORE_ACCOUNT_ELSE"; then
+        STORE_ACCOUNT="$STORE_ACCOUNT_ELSE"
+    elif store_account_foreign "$STORE_ACCOUNT" && ! store_account_foreign "$STORE_ACCOUNT_ELSE"; then
+        log_info "Das Konto $STORE_ACCOUNT hat nicht dieser Installer angelegt; es bleibt unberührt, und der Dienst $STORE_SERVICE bekommt das Konto $STORE_ACCOUNT_ELSE."
+        STORE_ACCOUNT="$STORE_ACCOUNT_ELSE"
+    fi
+}
+
+store_account_foreign_text() {
+    echo "Es gibt schon die Konten $STORE_ACCOUNT und $STORE_ACCOUNT_ELSE, die nicht dieser Installer angelegt hat; er ändert sie nicht, und der Dienst $STORE_SERVICE wird nicht eingerichtet. Das Framework arbeitet wie bisher in deinem eigenen Konto."
+}
+
+# Das Konto llmcf: ein Systemkonto ohne Anmeldung und ohne eigenes Home, mit der Gruppe llmcf als Hauptgruppe. Das
+# eigene aus einem früheren Lauf bleibt, wie es ist.
 ensure_store_account() {
     if getent passwd "$STORE_ACCOUNT" > /dev/null 2>&1; then return 0; fi
     if command -v useradd &> /dev/null; then
@@ -2505,9 +2628,7 @@ record_store_service() {
 # Das Konto im Manifest der Installation (Art "account"), nur wenn es das eigene des Installers ist (sein Kommentar):
 # Der Uninstaller fragt eigens danach, nach dem Dienst, mit Nein als Vorgabe; die Daten in $STORE_DATA bleiben immer.
 record_store_account() {
-    local comment
-    comment="$(getent passwd "$STORE_ACCOUNT" 2> /dev/null | cut -d: -f5 | cut -d, -f1)"
-    [ "$comment" = "$STORE_ACCOUNT_COMMENT" ] || return 0
+    store_account_mine "$STORE_ACCOUNT" || return 0
     PYTHONPATH="$INSTALL_DIR" "$INSTALL_DIR/.venv/bin/python" -m orchestrator.utils.install_manifest record \
         --file "$INSTALL_DIR/install-manifest.json" --id "$STORE_ACCOUNT-account" --scope own --kind account \
         --ref "$STORE_ACCOUNT" --title "Konto $STORE_ACCOUNT" \
@@ -2527,7 +2648,12 @@ store_socket_ready() {
 
 setup_store_service() {
     store_service_wanted || return 0
+    choose_store_account
     log_info "[Konto] Das Konto $STORE_ACCOUNT und der Dienst $STORE_SERVICE..."
+    if store_account_foreign "$STORE_ACCOUNT"; then
+        log_warn "$(store_account_foreign_text)"
+        return 0
+    fi
     if ! ensure_store_account; then
         log_warn "Das Konto $STORE_ACCOUNT ließ sich nicht anlegen (Meldungen oben); das Framework arbeitet wie bisher in deinem eigenen Konto. Ein erneuter Lauf von 'sudo ./install.sh' versucht es wieder."
         return 0
@@ -2583,9 +2709,21 @@ setup_store_choice() {
     return 0
 }
 
+# Was setup_store_choice hier täte (Probelauf).
+plan_store_choice() {
+    echo "   Wissensbasis: 'llm-cli knowledge storage choose' fragt einmal: Qdrant Edge (Vorgabe) oder ein Markdown-Vault${STORE_CHOICE:+ (gewählt: $STORE_CHOICE)}"
+}
+
 # Was setup_store_service hier täte (Probelauf).
 plan_store_service() {
     if ! install_read_only_ready || [ "$CONTAINER_BUILD" = "1" ]; then return 0; fi
+    choose_shared_group
+    choose_store_account
+    if store_account_foreign "$STORE_ACCOUNT"; then
+        echo "   Konto $STORE_ACCOUNT: $(store_account_foreign_text)"
+        plan_store_choice
+        return 0
+    fi
     if getent passwd "$STORE_ACCOUNT" > /dev/null 2>&1; then
         echo "   Konto $STORE_ACCOUNT: vorhanden (bleibt); Daten $STORE_DATA (Besitz wieder gesetzt)"
     else
@@ -2596,7 +2734,7 @@ plan_store_service() {
     else
         echo "   Dienst $STORE_SERVICE: startet hier nicht (kein laufendes systemd); das Framework bleibt im Konto der Person"
     fi
-    echo "   Wissensbasis: 'llm-cli knowledge storage choose' fragt einmal: Qdrant Edge (Vorgabe) oder ein Markdown-Vault${STORE_CHOICE:+ (gewählt: $STORE_CHOICE)}"
+    plan_store_choice
 }
 
 # Was offline nicht installiert wurde, noch einmal am Ende.
@@ -2720,9 +2858,14 @@ setup_venv() {
         else
             # Scheitert eine Umgebung (kein venv, ein Paket nicht erreichbar), bricht die Installation ab: Sonst
             # meldete sie "abgeschlossen" mit einer leeren Umgebung, und ein Container-Image würde trotzdem gebaut.
+            local made=1
+            [ -x "$INSTALL_DIR/.venv/bin/pip" ] || made=0
             rm -rf "$INSTALL_DIR/.venv" "$INSTALL_DIR/${FRESH_DIR_NAME:?}"
             if [ -d "$previous" ] && mv "$previous" "$INSTALL_DIR/.venv"; then
                 log_warn "Die bisherige Umgebung ist unverändert wieder da ($INSTALL_DIR/.venv)."
+            fi
+            if [ "$made" = "0" ]; then
+                log_error "$VENV_PYTHON konnte die virtuelle Umgebung $INSTALL_DIR/.venv nicht anlegen (Meldungen oben); die Installation ist nicht fertig. Es liegt an diesem Python oder an dem Ordner, nicht am Netz."
             fi
             if [ -n "$PRELOAD_DIR" ]; then
                 log_error "Die Python-Umgebung in $INSTALL_DIR/.venv ließ sich aus dem Preload nicht einrichten (Meldungen oben); die Installation ist nicht fertig. Passt das Preload zu diesem Rechner und Checkout (preload.sh --target, --python, --glibc)?"
@@ -3019,13 +3162,24 @@ finish() {
 # --- PROBELAUF (--dry-run) ---
 # Zeigt, was setup_system und deploy_files hier täten, mit denselben Entscheidungen (detect_system, find_python,
 # python_packages, docker_plan, pkg_argv), ohne etwas zu verändern, zu laden oder eine Paketverwaltung aufzurufen.
+plan_python_venv() {
+    local pkgs
+    python_venv_ready && return 0
+    pkgs="$(python_venv_packages)"
+    if [ "$OFFLINE" = "1" ] || [ -z "$pkgs" ]; then python_venv_error; fi
+    pkg_ready "$pkgs"
+    echo "     für die virtuelle Umgebung fehlt ensurepip -> ${PKG_ARGV[*]} $pkgs"
+}
+
 plan_python() {
     local sets=() rest=""
     pkg_argv
     if find_python; then
         echo "   Python: $PYTHON ($("$PYTHON" --version 2>&1))"
+        plan_python_venv
         return 0
     fi
+    if [ "$OFFLINE" = "1" ]; then offline_python_error; fi
     mapfile -t sets < <(python_versioned_packages)
     if [ "${#sets[@]}" -gt 1 ]; then rest=" (sonst der Reihe nach: $(printf '%s; ' "${sets[@]:1}" | sed 's/; $//'))"; fi
     if ! command -v python3 &> /dev/null; then
@@ -3113,6 +3267,7 @@ plan_installation() {
         echo "   rsync: vorhanden"
     else
         pkg_ready "rsync"
+        if [ "$OFFLINE" = "1" ]; then offline_rsync_error; fi
         pkg_argv
         echo "   rsync: fehlt -> ${PKG_ARGV[*]} rsync"
     fi
@@ -3144,6 +3299,7 @@ main() {
     # Offline ohne Preload: das Preload für diesen Rechner schreiben und auf das Archiv warten, bevor etwas verändert wird.
     if preload_wanted; then detect_system; preload_request; fi
     ask_mode
+    if install_read_only_ready; then choose_shared_group; fi
     setup_system
     deploy_files
     adopt_old_settings

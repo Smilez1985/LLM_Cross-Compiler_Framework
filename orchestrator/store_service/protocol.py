@@ -33,6 +33,11 @@ from orchestrator.utils.said import Said, pack, unpack
 PROTOCOL = 2
 SERVICE_NAME = "llmcf-store"
 ACCOUNT = "llmcf"
+# The account's names: the installers take the second when an account llmcf is there that they did not create.
+ACCOUNTS = (ACCOUNT, "llmccf")
+# How install.sh marks the account as its own (STORE_ACCOUNT_COMMENT: the first field of the account's comment). An
+# account of that name without it belongs to somebody else: no service runs there, and nothing of it is changed.
+ACCOUNT_COMMENT = f"{ACCOUNT} store service"
 MAX_MESSAGE = 1024 * 1024
 MAX_LONG = 64 * 1024 * 1024
 # The characters of a long message's JSON in one part: even a piece of nothing but escaped control characters
@@ -190,8 +195,9 @@ def told(message: Any, said: Any) -> str:
     return sentence if isinstance(sentence, Said) and str(sentence) == text else text
 
 
-__all__ = ["ACCOUNT", "E_FAILED", "E_PROTOCOL", "E_REFUSED", "E_UNKNOWN_OP", "HEARTBEAT_SECONDS", "LINUX_DATA",
-           "LINUX_SOCKET", "MAX_LONG", "MAX_MESSAGE", "PART_CHARS", "PROTOCOL", "ProtocolError", "SERVICE_NAME",
+__all__ = ["ACCOUNT", "ACCOUNTS", "ACCOUNT_COMMENT", "E_FAILED", "E_PROTOCOL", "E_REFUSED", "E_UNKNOWN_OP",
+           "HEARTBEAT_SECONDS", "LINUX_DATA", "LINUX_SOCKET", "MAX_LONG", "MAX_MESSAGE", "PART_CHARS",
+           "PROTOCOL", "ProtocolError", "SERVICE_NAME",
            "WINDOWS_DATA_FOLDER", "WINDOWS_PIPE", "answer", "decode", "default_address", "default_data_root", "encode",
            "encode_frames", "failure", "is_progress", "progress", "read_long", "read_message", "request", "told",
            "why", "why_told"]

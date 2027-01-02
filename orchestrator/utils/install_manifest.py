@@ -46,8 +46,9 @@ PACKAGE_KINDS = ("apt", "dnf", "zypper", "pacman", "apk")
 KINDS = ("winget", "searxng", "folder", "service", "account", *PACKAGE_KINDS)
 # The services a manifest may name: only the framework's own, so no entry can make the uninstaller remove another one.
 SERVICES = ("llmcf-store",)
-# The accounts a manifest may name, for the same reason: only the one the service runs as.
-ACCOUNTS = ("llmcf",)
+# The accounts a manifest may name, for the same reason: only the one the service runs as (either of its two names,
+# store_service/protocol.py).
+ACCOUNTS = ("llmcf", "llmccf")
 ID_PATTERN = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 PACKAGE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+._:-]{0,100}$")
 

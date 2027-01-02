@@ -347,6 +347,32 @@ def test_mojo_names_which_of_the_two_is_in_use(monkeypatch):
     assert "llmcf-store" in f.fix_hint
 
 
+def test_mojo_says_why_no_service_runs_beside_an_account_of_somebody_else(monkeypatch):
+    from orchestrator.Core.mojo.findings import Severity
+    [f] = findings_with(monkeypatch, client.ServiceState(supported=True, set_up=False, foreign=True,
+                                                         problem="it does not run"))
+    assert f.severity == Severity.INFO and "not created by the installer" in f.message and "own account" in f.message
+    assert "another name" in f.fix_hint and "systemctl" not in f.fix_hint
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the account database of Linux")
+@pytest.mark.parametrize("first, second, own, foreign", [
+    ("llmcf store service", None, "llmcf", False), (None, None, None, False), (",,,", None, None, False),
+    ("Somebody,,,", "llmcf store service", "llmccf", False), (",,,", "Somebody", None, True)])
+def test_only_the_installer_s_own_account_counts_as_set_up(monkeypatch, first, second, own, foreign):
+    import pwd
+    from types import SimpleNamespace
+    comments = {"llmcf": first, "llmccf": second}
+
+    def getpwnam(name):
+        if comments[name] is None:
+            raise KeyError(name)
+        return SimpleNamespace(pw_gecos=comments[name])
+    monkeypatch.setattr(pwd, "getpwnam", getpwnam)
+    assert (client.service_account(), client.account_present(), client.account_foreign()) == \
+        (own, own is not None, foreign)
+
+
 def test_mojo_checks_the_version_the_identity_and_the_folder(monkeypatch, tmp_path):
     from orchestrator import __version__
     from orchestrator.Core.mojo.checks import store_service as check

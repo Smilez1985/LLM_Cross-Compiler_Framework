@@ -25,6 +25,10 @@ REPO_ROOT="$(dirname "$(dirname "$(realpath "${BASH_SOURCE[0]}")")")"
 OLD_INSTALL_DIR="/opt/llm-conversion-framework"
 LAUNCHER="/usr/local/bin/llm-framework"
 SHARED_GROUP="llmcf"
+# install.sh nimmt den zweiten Namen, wenn $SHARED_GROUP die eigene Gruppe einer Person ist.
+SHARED_GROUP_ELSE="llmccf"
+# Der Kommentar, mit dem install.sh sein eigenes Konto llmcf kennzeichnet; ein anderes gehört jemandem.
+STORE_ACCOUNT_COMMENT="llmcf store service"
 STORE_DATA="/var/lib/llmcf"
 MODULE="orchestrator.Core.uninstall_installation"
 DRY_RUN=0
@@ -58,12 +62,24 @@ person_name() {
     echo "$user"
 }
 
-closing_note() {
-    echo
-    if getent passwd llmcf > /dev/null 2>&1; then
-        echo "Nicht entfernt: das Konto llmcf (ein neuer Lauf von install.sh nutzt es wieder;"
-        echo "von Hand: sudo userdel llmcf)."
+# Die Gruppe dieser Installation, abgelesen an ihrem Ordner.
+installation_group() {
+    if [ "$(stat -c %G -- "$INSTALL_DIR" 2> /dev/null)" = "$SHARED_GROUP_ELSE" ]; then
+        echo "$SHARED_GROUP_ELSE"
+    else
+        echo "$SHARED_GROUP"
     fi
+}
+
+closing_note() {
+    local account
+    echo
+    for account in llmcf llmccf; do
+        if [ "$(getent passwd "$account" 2> /dev/null | cut -d: -f5 | cut -d, -f1)" = "$STORE_ACCOUNT_COMMENT" ]; then
+            echo "Nicht entfernt: das Konto $account (ein neuer Lauf von install.sh nutzt es wieder;"
+            echo "von Hand: sudo userdel $account)."
+        fi
+    done
     if [ -d "$STORE_DATA" ]; then
         echo "Nicht entfernt: $STORE_DATA (die Wissensbasis, Dittos Archiv, der Tresor und die Aufzeichnungen jeder"
         echo "Person, soweit sie im Dienst liegen); ein neuer Lauf von install.sh nutzt die Daten wieder. Erst sichern,"
@@ -95,8 +111,8 @@ main() {
         echo "Python (python3); es scheint nichts installiert zu sein."
         return 1
     fi
-    args=(--install-dir "$INSTALL_DIR" --old-dir "$OLD_INSTALL_DIR" --launcher "$LAUNCHER" --group "$SHARED_GROUP"
-          --data-dir "$STORE_DATA")
+    args=(--install-dir "$INSTALL_DIR" --old-dir "$OLD_INSTALL_DIR" --launcher "$LAUNCHER"
+          --group "$(installation_group)" --data-dir "$STORE_DATA")
     if person="$(person_name)"; then
         args+=(--user "$person")
     else

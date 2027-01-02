@@ -225,14 +225,20 @@ sc.exe delete llmcf-store >nul 2>&1
 IF ERRORLEVEL 1 echo [WARNUNG] Der Dienst llmcf-store liess sich nicht entfernen. Selbst, als Administrator: sc.exe delete llmcf-store
 IF EXIST "%ProgramFiles%\llmcf-store\" rmdir /s /q "%ProgramFiles%\llmcf-store"
 :STORE_LEFT
-net user llmcf >nul 2>&1
-IF ERRORLEVEL 1 GOTO :STORE_DATA_LEFT
-echo   Nicht entfernt: das Konto llmcf. Ein neuer Lauf von install.bat nutzt es wieder. Selbst entfernen, als
-echo   Administrator: net user llmcf /delete
-:STORE_DATA_LEFT
+:: Nur das eigene Konto des Installers (seine Beschreibung, $StoreDescription in install.bat); ein anderes gehoert
+:: jemandem.
+CALL :STORE_ACCOUNT_LEFT llmcf
+CALL :STORE_ACCOUNT_LEFT llmccf
 IF NOT EXIST "%ProgramData%\llmcf\" GOTO :EOF
 echo   Nicht entfernt: "%ProgramData%\llmcf" (die Wissensbasis und Dittos Archiv jeder Person). Ein neuer Lauf von
 echo   install.bat nutzt die Daten wieder. Erst sichern, wenn sie noch gebraucht werden, dann selbst loeschen.
+GOTO :EOF
+
+:STORE_ACCOUNT_LEFT
+net user %1 2>nul | findstr /C:"llmcf store service (no sign-in)" >nul
+IF ERRORLEVEL 1 GOTO :EOF
+echo   Nicht entfernt: das Konto %1. Ein neuer Lauf von install.bat nutzt es wieder. Selbst entfernen, als
+echo   Administrator: net user %1 /delete
 GOTO :EOF
 
 :CLEANUP_SHORTCUTS

@@ -242,6 +242,17 @@ class TestTheUninstallScript:
         result = uninstall(script, tmp_path)
         assert "rc=1" in result.stdout and "Ebenso bleiben" not in result.stdout
 
+    @pytest.mark.parametrize("comment, named", [("llmcf store service", True), (",,,", False)])
+    def test_only_the_installer_s_own_account_is_named_for_removal(self, tmp_path, comment, named):
+        line = f"llmcf:x:1000:1000:{comment}:/srv/llmcf:/bin/sh"
+        result = uninstall(f"getent() {{ echo '{line}'; }}; closing_note", tmp_path)
+        assert ("sudo userdel llmcf" in result.stdout) == named and "Ebenso bleiben" in result.stdout, result.stderr
+
+    @pytest.mark.parametrize("owner, group", [("llmccf", "llmccf"), ("llmcf", "llmcf"), ("root", "llmcf")])
+    def test_the_group_is_the_one_of_the_installation(self, tmp_path, owner, group):
+        result = uninstall(f"stat() {{ echo {owner}; }}; installation_group", tmp_path)
+        assert result.stdout.strip() == group, result.stderr
+
     def test_it_says_what_it_does_not_remove(self, tmp_path):
         machine_manifest(tmp_path)
         result = uninstall(f'INSTALL_DIR="{tmp_path}/opt"; main --dry-run', tmp_path)

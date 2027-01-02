@@ -166,7 +166,7 @@ def remove_service(entry: Entry, run: Callable = subprocess.run, which: Callable
 
 # How the installers mark the account as their own: install.sh gives it this comment (useradd --comment, adduser -g),
 # install.bat this description ($StoreDescription). An account of the same name without it is never touched.
-ACCOUNT_COMMENT = f"{store_protocol.ACCOUNT} store service"
+ACCOUNT_COMMENT = store_protocol.ACCOUNT_COMMENT
 ACCOUNT_DESCRIPTION = f"{ACCOUNT_COMMENT} (no sign-in)"
 # Where install.bat keeps the account's password (DPAPI) and the service's log, and hides the account from sign-in.
 _WINDOWS_SERVICE_DIR = "llmcf-service"
@@ -384,7 +384,7 @@ def remove_account(entry: Entry, run: Callable = subprocess.run, which: Callable
         program_data = Path(os.environ.get("ProgramData") or "C:\\ProgramData")
         return _remove_windows_account(
             name, run, which, install_dir,
-            data_dir if data_dir is not None else program_data / name,
+            data_dir if data_dir is not None else program_data / store_protocol.WINDOWS_DATA_FOLDER,
             service_dir if service_dir is not None else program_data / _WINDOWS_SERVICE_DIR,
             lookup, lsa if lsa is not None else lsa_remove_all_rights)
     return _remove_linux_account(name, run, which,

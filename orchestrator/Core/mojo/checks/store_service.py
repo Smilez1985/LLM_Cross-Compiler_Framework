@@ -48,19 +48,20 @@ def _data_root_findings() -> List[Finding]:
     """Linux: the data root belongs to llmcf and no group or other account may write it."""
     if os.name == "nt":
         return []
-    from orchestrator.store_service import protocol
+    from orchestrator.store_service import client, protocol
+    account = client.service_account() or ACCOUNT
     root = protocol.default_data_root()
     try:
         import pwd
-        uid = pwd.getpwnam(protocol.ACCOUNT).pw_uid
+        uid = pwd.getpwnam(account).pw_uid
         info = os.stat(root)
     except (ImportError, KeyError, OSError):
         return [Finding("security", "store.account", Severity.WARN,
-                        f"The data folder {root} of the account {ACCOUNT} is missing.", _restart_hint(),
+                        f"The data folder {root} of the account {account} is missing.", _restart_hint(),
                         where=str(root), why=WHY, cannot="admin")]
     if info.st_uid != uid or stat.S_IMODE(info.st_mode) & 0o022:
         return [Finding("security", "store.account", Severity.WARN,
-                        f"The data folder {root} does not belong to the account {ACCOUNT} alone (owner or rights were "
+                        f"The data folder {root} does not belong to the account {account} alone (owner or rights were "
                         "changed).", "Run install.sh again: it sets the owner and the rights anew.",
                         where=str(root), why=WHY, cannot="admin")]
     return []
@@ -137,6 +138,12 @@ def _service_findings(framework) -> List[Finding]:
         return [Finding("security", "store.service", Severity.INFO,
                         "This system keeps the knowledge base, Ditto's archive, the secrets and the logs in your own "
                         f"account (the account {ACCOUNT} and {SERVICE_NAME} exist on Linux and Windows).")]
+    if found.foreign and not found.answering:
+        return [Finding("security", "store.service", Severity.INFO,
+                        f"The accounts {' and '.join(protocol.ACCOUNTS)} on this computer were not created by the "
+                        f"installer, so {SERVICE_NAME} is not set up: the knowledge base, Ditto's archive, the secrets "
+                        "and the logs stay in your own account.",
+                        "Only if you want the service: give one of them another name, then run install.sh again.")]
     if not found.set_up and not found.answering:
         return [Finding("security", "store.service", Severity.INFO,
                         f"The account {ACCOUNT} and {SERVICE_NAME} are not set up on this computer: the knowledge "

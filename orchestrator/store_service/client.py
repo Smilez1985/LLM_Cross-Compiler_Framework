@@ -86,17 +86,32 @@ def supported_here() -> bool:
     return sys.platform.startswith("linux") or os.name == "nt"
 
 
-def account_present() -> bool:
-    """Whether the installer set the account llmcf up here: the account on Linux, its data folder on Windows (the
-    account's own existence needs administrator rights to read there). Only reads."""
-    if os.name == "nt":
-        return protocol.default_data_root().is_dir()
+def _account_comment(name: str) -> Optional[str]:
+    """The comment of the account `name` on Linux (its first field); None when there is no such account."""
     try:
         import pwd
-        pwd.getpwnam(protocol.ACCOUNT)
+        return pwd.getpwnam(name).pw_gecos.split(",")[0]
     except (ImportError, KeyError):
-        return False
-    return True
+        return None
+
+
+def service_account() -> Optional[str]:
+    """Linux: which of protocol.ACCOUNTS the installer created for the service (protocol.ACCOUNT_COMMENT)."""
+    return next((name for name in protocol.ACCOUNTS if _account_comment(name) == protocol.ACCOUNT_COMMENT), None)
+
+
+def account_present() -> bool:
+    """Whether the installer set the service's account up here: its own account on Linux (service_account), its data
+    folder on Windows (the account's own existence needs administrator rights to read there). Only reads."""
+    if os.name == "nt":
+        return protocol.default_data_root().is_dir()
+    return service_account() is not None
+
+
+def account_foreign() -> bool:
+    """Whether every one of protocol.ACCOUNTS belongs to somebody else (Linux), so the installer sets up no service."""
+    return os.name != "nt" and all(_account_comment(name) not in (None, protocol.ACCOUNT_COMMENT)
+                                   for name in protocol.ACCOUNTS)
 
 
 @dataclass
@@ -108,11 +123,12 @@ class ServiceState:
     hello: Dict[str, Any] = field(default_factory=dict)
     problem: str = ""
     refused: str = ""   # the error code when the service answered no (protocol.E_PROTOCOL: another version of it)
+    foreign: bool = False   # both names of the account are somebody else's, so the installer set up no service
 
 
 def state(*, address: Optional[str] = None) -> ServiceState:
     """Whether the service is set up here and answers, and what it says to this person (never raises)."""
-    found = ServiceState(supported=supported_here(), set_up=account_present())
+    found = ServiceState(supported=supported_here(), set_up=account_present(), foreign=account_foreign())
     if not found.supported:
         return found
     try:
@@ -128,4 +144,5 @@ def state(*, address: Optional[str] = None) -> ServiceState:
 
 
 __all__ = ["ChannelError", "HELLO_SECONDS", "RESTART_WAIT_SECONDS", "ServiceState", "StoreRefused", "StoreUnavailable",
-           "account_present", "call", "hello", "refused", "retried", "state", "supported_here"]
+           "account_foreign", "account_present", "call", "hello", "refused", "retried", "service_account", "state",
+           "supported_here"]

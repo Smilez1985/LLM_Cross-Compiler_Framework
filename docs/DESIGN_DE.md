@@ -7046,6 +7046,26 @@ Rockchips Server keine hat.
 
 Steht jetzt in: [Targets, Hardware und Vorlagen](#targets-hardware-und-vorlagen)
 
+### Runde 176
+
+<a id="decision-round-176"></a>
+Vom Maintainer am 2027-01-02 nach der ersten echten Installation entschieden: Gibt es auf dem Rechner schon ein Konto
+`llmcf`, das nicht der Installer angelegt hat, nimmt er stattdessen den Namen `llmccf`. Das ist selten, deshalb gibt es
+nur diese beiden Namen.
+
+Unter dem Mandat des Maintainers festgelegt:
+
+- Der Installer erkennt sein eigenes Konto am Kommentar (Linux) oder an der Beschreibung (Windows), die er ihm gibt. Sein
+  Konto aus einem früheren Lauf benutzt er wieder, gleich welchen der beiden Namen es hat.
+- Unter Linux hat die Gruppe denselben Rückfall, für sich entschieden: Niemand wird in eine Gruppe aufgenommen, die die
+  Hauptgruppe eines fremden Kontos ist. Sind beide Gruppen vergeben, hält der Installer an, bevor er etwas ändert.
+- Gehören beide Konten anderen, wird kein Dienst eingerichtet, und das Framework arbeitet im eigenen Konto der Person;
+  Mojo Oracle nennt den Grund.
+- Dienst, Socket und Datenordner behalten ihre Namen; vom Namen des Kontos hängt sonst nichts ab.
+
+Steht jetzt in: [Secrets, Anmeldung und Konten](#secrets-anmeldung-und-konten) und die
+[Installation](../README_DE.md#linux).
+
 ## Versionierung und Dokumentationsregeln
 
 - **Semantic Versioning 2.0.0.** MAJOR für inkompatible Änderungen, MINOR für neue Funktionen, PATCH für

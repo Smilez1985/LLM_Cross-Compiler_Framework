@@ -6565,6 +6565,25 @@ as an engine of the board, with sign-in like the others, is a step of its own, b
 
 Now in: [Targets, hardware and templates](#targets-hardware-and-templates)
 
+### Round 176
+
+<a id="decision-round-176"></a>
+Decided by the maintainer on 2027-01-02, after the first real installation: when an account `llmcf` is already on the
+computer that the installer did not create, the installer uses the name `llmccf` instead. This is rare, so only the two
+names exist.
+
+Settled under the maintainer's mandate:
+
+- The installer knows its own account by the comment (Linux) or the description (Windows) it gives it. Its own account of
+  an earlier run is used again, whichever of the two names it has.
+- On Linux the group has the same fallback, decided on its own: nobody is taken into a group that is the main group of
+  somebody else's account. If both groups are taken, the installer stops before it changes anything.
+- If both accounts belong to others, no service is set up and the framework works in the person's own account; Mojo
+  Oracle names the reason.
+- Service, socket and data folder keep their names, so nothing else depends on the account's name.
+
+Now in: [Secrets, sign-in and accounts](#secrets-sign-in-and-accounts) and the [installation](../README.md#linux).
+
 ## Versioning and documentation policy
 
 - **Semantic Versioning 2.0.0.** MAJOR for incompatible changes, MINOR for new features, PATCH for fixes.

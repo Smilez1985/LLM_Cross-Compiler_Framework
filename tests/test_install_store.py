@@ -29,7 +29,7 @@ needs_pwsh = pytest.mark.skipif(PWSH is None, reason="needs pwsh")
 class StoreRoot(FakeRoot):
     """FakeRoot plus the account database, useradd, systemctl and a systemd that runs (or not)."""
 
-    def __init__(self, tmp_path: Path, account=False, systemd=True, **kw):
+    def __init__(self, tmp_path: Path, account="", systemd=True, **kw):
         super().__init__(tmp_path, **kw)
         log = f'echo "$(basename "$0") $*" >> "{self.log}"'
         self.data = tmp_path / "var-lib-llmcf"
@@ -41,8 +41,9 @@ class StoreRoot(FakeRoot):
         self.socket = tmp_path / "store.sock"
         made = tmp_path / "account-made"
         if account:
-            made.touch()
-        self.fake("getent", f'{log}\ncase "$1" in passwd) [ -f "{made}" ] ;; *) [ -f "{tmp_path}/group-made" ] ;; esac')
+            made.write_text(f"llmcf:x:990:990:{account}:/var/lib/llmcf:/usr/sbin/nologin\n")
+        self.fake("getent", f'{log}\ncase "$1" in passwd) cat "{made}" 2> /dev/null ;; '
+                            f'*) [ -f "{tmp_path}/group-made" ] ;; esac')
         self.fake("useradd", f'{log}\ntouch "{made}"')
         self.fake("systemctl", log)
         self.fake("sleep", "exit 0")
@@ -89,11 +90,110 @@ def test_the_account_the_data_folder_and_the_hardened_unit(tmp_path):
 
 @needs_bash
 def test_an_existing_account_stays_and_the_owner_is_set_again(tmp_path):
-    root = StoreRoot(tmp_path, account=True)
+    root = StoreRoot(tmp_path, account="llmcf store service")
     result, calls = root.run("setup_store_service")
     assert result.returncode == 0, result.stderr
     assert not any(c.startswith("useradd ") for c in calls)
     assert f"chown -R llmcf:llmcf {root.data}" in calls
+
+
+def group_root(tmp_path, *accounts, folder_group="root", groups=("llmcf:x:1000:",)):
+    """A StoreRoot with this account database: `accounts` as lines of passwd, `groups` as lines of group."""
+    root = StoreRoot(tmp_path, groups="bob")
+    (tmp_path / "passwd").write_text("".join(f"{line}\n" for line in accounts))
+    (tmp_path / "group").write_text("".join(f"{line}\n" for line in groups))
+    root.fake("getent", f'if [ -z "$2" ]; then cat "{tmp_path}/$1"; else grep "^$2:" "{tmp_path}/$1"; fi')
+    root.fake("groupadd", f'echo "groupadd $*" >> "{root.log}"\necho "$2:x:991:" >> "{tmp_path}/group"')
+    root.fake("stat", f"echo {folder_group}")
+    return root
+
+
+PERSON = "llmcf:x:1000:1000:,,,:/srv/llmcf:/bin/bash"
+OWN = "llmcf:x:990:1000:llmcf store service:/var/lib/llmcf:/usr/sbin/nologin"
+
+
+@needs_bash
+@pytest.mark.parametrize("person", [PERSON, PERSON.replace(",,,", "Somebody,,,")])
+def test_beside_a_person_s_account_the_service_gets_the_other_name(tmp_path, person):
+    """The service would otherwise run with the rights of that person's own programs (install.bat does the same)."""
+    root = group_root(tmp_path, person, groups=("llmcf:x:1000:",))
+    result, calls = root.run("choose_shared_group; setup_store_service")
+    assert result.returncode == 0, result.stdout + result.stderr
+    useradd = next(c for c in calls if c.startswith("useradd "))
+    assert useradd.endswith(" llmccf") and "--gid llmccf" in useradd
+    unit = (root.units / "llmcf-store.service").read_text()
+    assert "User=llmccf" in unit and "Group=llmccf" in unit and "RuntimeDirectory=llmcf\n" in unit
+
+
+@needs_bash
+@pytest.mark.parametrize("others", [(PERSON,), ()])
+def test_an_own_account_of_the_other_name_is_used_again(tmp_path, others):
+    own = "llmccf:x:990:991:llmcf store service:/var/lib/llmcf:/usr/sbin/nologin"
+    result, calls = group_root(tmp_path, *others, own).run("setup_store_service")
+    assert result.returncode == 0 and "systemctl enable llmcf-store" in calls, result.stdout + result.stderr
+    assert not any(c.startswith("useradd") for c in calls) and any(c.startswith("chown -R llmccf:") for c in calls)
+
+
+@needs_bash
+def test_two_accounts_of_others_get_no_service(tmp_path):
+    second = "llmccf:x:1001:1001::/srv/other:/bin/sh"
+    root = group_root(tmp_path, PERSON, second, groups=())
+    result, calls = root.run("plan_store_service; setup_store_service; echo went-on")
+    assert result.returncode == 0 and "went-on" in result.stdout, result.stderr
+    assert result.stdout.count("eigenen Konto") == 2
+    assert not any(c.split()[0] in ("useradd", "chown", "systemctl", "python") for c in calls), calls
+    assert not root.data.exists() and not (root.units / "llmcf-store.service").exists()
+
+
+@needs_bash
+def test_nobody_is_taken_into_the_private_group_of_a_person(tmp_path):
+    """Linux makes a group of an account's name for it alone; a member could read that person's home (0750)."""
+    result, calls = group_root(tmp_path, PERSON).run('ensure_shared_group; echo "group=$SHARED_GROUP"')
+    assert result.returncode == 0 and "group=llmccf" in result.stdout, result.stdout + result.stderr
+    assert "groupadd --system llmccf" in calls and "usermod -aG llmccf bob" in calls
+    assert not any(c.endswith("-aG llmcf bob") for c in calls)
+
+
+@needs_bash
+@pytest.mark.parametrize("accounts", [(OWN,), ()])
+def test_the_installer_s_own_group_stays_on_a_second_run(tmp_path, accounts):
+    result, calls = group_root(tmp_path, *accounts).run("ensure_shared_group; ensure_shared_group")
+    assert result.returncode == 0 and "usermod -aG llmcf bob" in calls, result.stdout + result.stderr
+    assert not any(c.startswith("groupadd") for c in calls)
+
+
+@needs_bash
+def test_an_installation_keeps_its_other_group(tmp_path):
+    root = group_root(tmp_path, folder_group="llmccf", groups=("llmccf:x:991:",))
+    root.install.mkdir(parents=True, exist_ok=True)
+    result, calls = root.run("ensure_shared_group")
+    assert result.returncode == 0 and "usermod -aG llmccf bob" in calls, result.stdout + result.stderr
+
+
+@needs_bash
+def test_two_private_groups_stop_before_anybody_is_taken_in(tmp_path):
+    root = group_root(tmp_path, PERSON, "other:x:1001:1001::/srv/other:/bin/sh",
+                      groups=("llmcf:x:1000:", "llmccf:x:1001:"))
+    result, calls = root.run("ensure_shared_group; echo went-on")
+    assert result.returncode == 1 and "went-on" not in result.stdout
+    assert not any(c.startswith(("usermod", "groupadd")) for c in calls)
+    main = INSTALL_SH.read_text(encoding="utf-8").split("\nmain() {")[1]
+    assert main.index("choose_shared_group") < main.index("setup_system")   # before anything is changed
+
+
+@needs_bash
+def test_the_dry_run_names_a_person_s_account_of_that_name(tmp_path):
+    result, _ = StoreRoot(tmp_path, account="Somebody,,,").run("plan_store_service")
+    assert result.returncode == 0 and "nicht dieser Installer angelegt" in result.stdout, result.stderr
+    assert "Dienst llmcf-store:" not in result.stdout and "knowledge storage choose" in result.stdout
+
+
+@needs_bash
+def test_the_dry_run_names_the_other_account_and_group_and_changes_nothing(tmp_path):
+    result, calls = group_root(tmp_path, PERSON).run("plan_store_service")
+    assert result.returncode == 0 and "nutzt die Gruppe llmccf" in result.stdout, result.stdout + result.stderr
+    assert "Konto llmccf: neu" in result.stdout
+    assert not any(c.startswith(("usermod", "groupadd", "chown", "useradd")) for c in calls)
 
 
 @needs_bash
@@ -211,7 +311,8 @@ def test_install_bat_keeps_the_password_away_from_persons_and_command_lines():
     rights = block[block.index("function Set-StoreFolderRights"):block.index("function Add-StoreReadRight")]
     assert "/inheritance:r" in rights and "S-1-5-18" in block and "S-1-5-32-544" in block
     password = block[block.index("function Get-StoreAccountPassword"):block.index("function Get-VenvBase")]
-    assert password.index("if ($User -and $Known) { return $Known }") < password.index("New-StorePassword")
+    kept = password.index("if ($User -and $Known) { return $Known }")
+    assert password.index("$User.Description -ne $StoreDescription") < kept < password.index("New-StorePassword")
     assert "$User.Description -ne $StoreDescription" in password    # another account llmcf is never changed
     config = block[block.index("function Set-StoreServiceConfig"):block.index("function Test-StorePipe")]
     assert "StartPassword = $Password" in config and "ObjectName" not in config  # Win32_Service.Change, not nssm's argv
@@ -234,6 +335,22 @@ def test_install_bat_asks_for_the_store_as_the_signed_in_person_only():
     assert "$SignedIn -ne $Elevated" in step and "nicht fuer das Administratorkonto" in step
     assert '"knowledge", "storage", "choose"' in step and "$ChooseArgs += $StoreChoice" in step
     assert 'if ($StoreChoice -notin @("", "qdrant-edge", "vault"))' in text
+
+
+@needs_pwsh
+@pytest.mark.parametrize("accounts, chosen", [("", "llmcf"), ("llmcf=ours", "llmcf"), ("llmcf=x", "llmccf"),
+                                              ("llmccf=ours", "llmccf"), ("llmcf=x;llmccf=ours", "llmccf"),
+                                              ("llmcf=x;llmccf=x", "llmcf")])
+def test_install_bat_takes_the_other_name_beside_a_persons_account(tmp_path, accounts, chosen):
+    block = store_block()
+    select = block[block.index("function Select-StoreAccount"):block.index("# The account's password: the kept one")]
+    lines = "\n".join(line for line in block.splitlines()
+                      if line.startswith(("$StoreAccount", "$StoreDescription", "$StoreService =")))
+    fake = ("function Get-LocalUser { param($Name, $ErrorAction) foreach ($One in '" + accounts + "'.Split(';')) { "
+            "$Pair = $One.Split('='); if ($Pair[0] -eq $Name) { $Text = $(if ($Pair[1] -eq 'ours') "
+            "{ $StoreDescription } else { 'somebody' }); return [pscustomobject]@{ Description = $Text } } } }")
+    result = run_pwsh("\n".join([lines, fake, select, "'chosen=' + (Select-StoreAccount)"]), tmp_path)
+    assert f"chosen={chosen}" in result.stdout, result.stdout + result.stderr
 
 
 @needs_pwsh
@@ -267,13 +384,22 @@ def test_the_uninstallers_remove_the_service_and_name_what_they_leave():
     service = bat[bat.index("\n:STORE_SERVICE\n"):]
     service = service[:service.index("\nGOTO :EOF\n")]
     # the service always goes (the manifest's entry, else sc.exe here); the account only through the manifest's question
-    # (here it is only named while it is there), the data never
-    assert "sc.exe delete llmcf-store" in service and "Administrator: net user llmcf /delete" in service
+    # (here it is only named while it is there and the installer's own), the data never
+    assert "sc.exe delete llmcf-store" in service and "CALL :STORE_ACCOUNT_LEFT llmccf" in service
     assert service.count("rmdir") == 1 and 'rmdir /s /q "%ProgramFiles%\\llmcf-store"' in service
-    assert "ProgramData%\\llmcf\" rmdir" not in service
-    assert [line for line in service.splitlines() if line.startswith("net user")] == ["net user llmcf >nul 2>&1"]
+    assert "ProgramData%\\llmcf\" rmdir" not in service and "net user" not in service
+    named = bat[bat.index("\n:STORE_ACCOUNT_LEFT\n"):]
+    named = named[:named.index("\nGOTO :EOF\n")]
+    assert [line for line in named.splitlines() if line.startswith("net user")] == [
+        'net user %1 2>nul | findstr /C:"llmcf store service (no sign-in)" >nul']
+    assert "Administrator: net user %1 /delete" in named
+    installer = (REPO_ROOT / "install.bat").read_text(encoding="utf-8")
+    assert '$StoreDescription = "llmcf store service (no sign-in)"' in installer
+    # the data folder tells the framework that the account is set up, so it comes after the account
+    steps = installer[installer.index("function Install-StoreService"):]
+    assert steps.index("$Password = Get-StoreAccountPassword") < steps.index("-Path $StoreData |")
     sh = (REPO_ROOT / "scripts" / "uninstall.sh").read_text(encoding="utf-8")
     note = sh[sh.index("closing_note() {"):]
     note = note[:note.index("\n}\n")]
-    assert "das Konto llmcf (" in note and "sudo userdel llmcf" in note
+    assert "for account in llmcf llmccf; do" in note and "sudo userdel $account" in note
     assert "Nicht entfernt: $STORE_DATA" in note and 'STORE_DATA="/var/lib/llmcf"' in sh

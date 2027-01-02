@@ -29,7 +29,7 @@ import pytest
 import yaml
 
 from conftest import REPO_ROOT
-from system_tools import link_tools
+from system_tools import link_tools, write_program
 from test_install_docker import export, keys_in, make_key
 
 INSTALL_SH = REPO_ROOT / "install.sh"
@@ -90,7 +90,8 @@ OS_RELEASE = {
 # A package manager: writes its call down, fails when a line of a file in $LCF_FAILS is in its arguments (printing
 # $LCF_STASH/fail-output, when a test put dnf's real error there), answers dnf's --assumeno with the transaction in
 # $LCF_STASH/dnf-plan (dnf's real output; it changes nothing and ends with "Operation aborted.", exit 1), and
-# "installs" what it is asked for (the package's command appears on the PATH).
+# "installs" what it is asked for (the package's command appears on the PATH). While $LCF_STASH/no-ensurepip is there,
+# the fake python3 has no ensurepip, as on Debian and Ubuntu without python3-venv; that package takes it away.
 # What pkg_present asks each package manager; recorded by the fakes like every call, but not an action.
 QUERIES = ("rpm -q ", "pacman -Q ", "apk info -e ")
 PACKAGE_MANAGER = r'''#!/bin/sh
@@ -109,6 +110,7 @@ for arg in "$@"; do
         podman) "$LCF_MAKE" podman ;;
         rsync|curl) "$LCF_MAKE" "$arg" ;;
         7zip|p7zip-full|p7zip) "$LCF_MAKE" 7z ;;
+        python3-venv) rm -f "$LCF_STASH/no-ensurepip" ;;
     esac
 done
 exit 0
@@ -128,8 +130,9 @@ name="$1"; version="$2"; path="$LCF_BIN/$name"
 case "$name" in
     python3*)
         minor="$(echo "$version" | cut -d. -f2)"
-        printf '#!/bin/sh\ncase "$1" in\n    --version) echo "Python %s.0" ;;\n    -c) [ %s -ge 11 ] && [ %s -le 14 ] ;;\nesac\n' \
-            "$version" "$minor" "$minor" > "$path" ;;
+        printf '#!/bin/sh\ncase "$1 $2" in\n    "--version "*) echo "Python %s.0" ;;\n' "$version" > "$path"
+        printf '    *ensurepip*) [ ! -f "%s" ] ;;\n    "-c "*) [ %s -ge 11 ] && [ %s -le 14 ] ;;\nesac\n' \
+            "$LCF_STASH/no-ensurepip" "$minor" "$minor" >> "$path" ;;
     curl) cp "$LCF_STASH/curl" "$path" ;;
     *) printf '#!/bin/sh\nexit 0\n' > "$path" ;;
 esac
@@ -365,8 +368,7 @@ class Box:
 
     @staticmethod
     def write(path: Path, text: str):
-        path.write_text(text)
-        path.chmod(0o755)
+        write_program(path, text)
 
     def make(self, name, version=""):
         subprocess.run([str(self.root / "make"), name, version], env=self.env, check=True)
@@ -889,6 +891,83 @@ class TestPython:
         run, calls = box.run("setup_system")
         assert run.returncode == 1 and "Konnte Python nicht installieren." in said(run), said(run)
         assert calls == ["apt-get update", "apt-get install -y python3 python3-venv python3-pip"]
+
+
+@needs_bash_and_gpg
+class TestPythonWithoutEnsurepip:
+    """A fresh Ubuntu 26.04 brings a fitting python3 without ensurepip: '-m venv' needs the package python3-venv."""
+
+    def box(self, tmp_path, system="ubuntu", **more):
+        box = Box(tmp_path, system, present=("python3=3.14", "docker", "rsync"), **more)
+        (box.stash / "no-ensurepip").write_text("")
+        return box
+
+    def test_apt_installs_only_the_missing_package_and_notes_only_that(self, tmp_path):
+        box = self.box(tmp_path)
+        # dpkg-query answers "installed" for what this run installed, as the real one does
+        box.write(box.bin / "dpkg-query", '#!/bin/sh\nfor last in "$@"; do :; done\n'
+                  'grep -q "install -y.* $last" "$LCF_CALLS" 2> /dev/null && echo "install ok installed"\n')
+        run, calls = box.run('setup_system; printf "ours=[%s]\\n" "${INSTALLED_BY_US[@]}"')
+        assert run.returncode == 0, said(run)
+        assert calls == ["apt-get update", "apt-get install -y python3-venv", "usermod -aG docker lcf"]
+        assert [line for line in run.stdout.splitlines() if line.startswith("ours=")] == [
+            "ours=[Python venv\tpython3-venv]"]
+
+    def test_a_second_run_installs_nothing(self, tmp_path):
+        box = self.box(tmp_path)
+        run, calls = box.run("detect_system; ensure_python; ensure_python")
+        assert run.returncode == 0, said(run)
+        assert calls == ["apt-get update", "apt-get install -y python3-venv"]
+
+    def test_with_ensurepip_there_nothing_is_installed(self, tmp_path):
+        box = Box(tmp_path, "ubuntu", present=("python3=3.14", "docker", "rsync"))
+        run, calls = box.run("setup_system")
+        assert run.returncode == 0 and calls == ["usermod -aG docker lcf"], said(run)
+
+    def test_when_apt_cannot_install_it_the_first_step_stops(self, tmp_path):
+        box = self.box(tmp_path, fails=("python3-venv",))
+        run, _ = box.run("setup_system; echo went-on")
+        assert run.returncode == 1 and "went-on" not in run.stdout
+        assert "kann keine virtuelle Umgebung anlegen" in said(run) and "das Paket python3-venv" in said(run)
+
+    def test_a_python_the_package_does_not_help_stops(self, tmp_path):
+        """A python3 of another origin, first on the PATH, keeps its gap after the package is installed."""
+        box = self.box(tmp_path)
+        box.write(box.bin / "python3", '#!/bin/sh\ncase "$*" in *ensurepip*) exit 1 ;; esac\n')
+        run, calls = box.run("setup_system; echo went-on")
+        assert run.returncode == 1 and "went-on" not in run.stdout and calls[-1] == "apt-get install -y python3-venv"
+        assert "kann keine virtuelle Umgebung anlegen" in said(run)
+
+    def test_a_system_that_splits_nothing_off_stops_with_the_modules(self, tmp_path):
+        run, calls = self.box(tmp_path, "fedora").run("setup_system")
+        assert run.returncode == 1 and calls == [] and "die Module venv und ensurepip" in said(run), said(run)
+
+    def test_offline_it_is_named_at_once(self, tmp_path):
+        run, calls = self.box(tmp_path).run("OFFLINE=1; setup_system")
+        assert run.returncode == 1 and calls == []
+        assert "Bring python3-venv von einem lokalen Medium mit" in said(run), said(run)
+
+    def test_offline_it_is_named_before_the_preload_is_asked_for(self, tmp_path):
+        run, calls = self.box(tmp_path).run('OFFLINE=1; REPO_ROOT="$2/repo"; detect_system; preload_request')
+        assert run.returncode == 1 and calls == [] and not (tmp_path / "sandbox/etc/repo").exists()
+        assert "Bring python3-venv von einem lokalen Medium mit" in said(run), said(run)
+
+    def test_the_dry_run_names_the_package(self, tmp_path):
+        run, calls = self.box(tmp_path).run("main --dry-run")
+        assert run.returncode == 0 and calls == [], said(run)
+        assert "für die virtuelle Umgebung fehlt ensurepip -> apt-get install -y python3-venv" in run.stdout
+
+    @pytest.mark.parametrize("present, missing", [(("curl", "rsync"), "ein Python 3.11 bis 3.14"),
+                                                  (("curl", "python3=3.13"), "rsync fehlt")])
+    def test_the_offline_dry_run_promises_nothing_that_would_stop(self, tmp_path, present, missing):
+        run, calls = Box(tmp_path, "ubuntu", present=present).run("main --dry-run --offline")
+        assert run.returncode == 1 and calls == [] and missing in said(run), said(run)
+        assert "liefe hier durch" not in said(run)
+
+    def test_the_offline_dry_run_stops_like_the_installation(self, tmp_path):
+        run, calls = self.box(tmp_path).run("main --dry-run --offline")
+        assert run.returncode == 1 and calls == []
+        assert "Bring python3-venv von einem lokalen Medium mit" in said(run), said(run)
 
 
 # --- Rocky Linux, AlmaLinux, Oracle Linux: Docker CE, Podman only as the fallback -----------------------------------

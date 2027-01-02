@@ -222,11 +222,23 @@ class TestTheInstallers:
 
     def test_install_sh_writes_the_account_down_only_when_it_is_its_own(self):
         text = (REPO / "install.sh").read_text(encoding="utf-8")
-        assert '[ "$comment" = "$STORE_ACCOUNT_COMMENT" ] || return 0' in text
+        assert 'store_account_mine "$STORE_ACCOUNT" || return 0' in text
         assert '--kind account' in text and '-g "$STORE_ACCOUNT_COMMENT"' in text
         start = text.index("setup_store_service() {")
         body = text[start:text.index("\n}\n", start)]
         assert body.index("record_store_account") > body.index("ensure_store_account")
+
+    def test_both_names_of_the_account_are_the_same_everywhere(self):
+        from orchestrator.store_service import protocol
+        assert im.ACCOUNTS == protocol.ACCOUNTS
+        first, second = protocol.ACCOUNTS
+        install_sh = (REPO / "install.sh").read_text(encoding="utf-8")
+        install_bat = (REPO / "install.bat").read_text(encoding="utf-8")
+        uninstall_sh = (REPO / "scripts" / "uninstall.sh").read_text(encoding="utf-8")
+        for line in (f'STORE_ACCOUNT="{first}"', f'STORE_ACCOUNT_ELSE="{second}"', f'SHARED_GROUP_ELSE="{second}"'):
+            assert line in install_sh, line
+        assert f'$StoreAccount = "{first}"' in install_bat and f'$StoreAccountElse = "{second}"' in install_bat
+        assert f'SHARED_GROUP_ELSE="{second}"' in uninstall_sh
 
     def test_install_bat_writes_it_down_and_gives_it_the_persons_folders_again(self):
         text = (REPO / "install.bat").read_text(encoding="utf-8")
@@ -235,9 +247,10 @@ class TestTheInstallers:
 
     def test_the_uninstallers_name_the_account_only_while_it_is_there(self):
         bat = (REPO / "scripts" / "Uninstall-LLM-Cross-Compiler-Framework.bat").read_bytes()
-        assert b"net user llmcf >nul 2>&1\r\nIF ERRORLEVEL 1 GOTO :STORE_DATA_LEFT\r\n" in bat
+        check = b'net user %1 2>nul | findstr /C:"llmcf store service (no sign-in)" >nul'
+        assert check + b"\r\nIF ERRORLEVEL 1 GOTO :EOF\r\n" in bat
         sh = (REPO / "scripts" / "uninstall.sh").read_text(encoding="utf-8")
-        assert "if getent passwd llmcf > /dev/null 2>&1; then" in sh
+        assert f'STORE_ACCOUNT_COMMENT="{uc.ACCOUNT_COMMENT}"' in sh and "$STORE_ACCOUNT_COMMENT" in sh
 
 
 @pytest.mark.skipif(os.name == "nt", reason="the venv base is read the same everywhere; one system is enough")

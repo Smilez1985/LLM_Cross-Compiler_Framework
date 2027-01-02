@@ -203,7 +203,8 @@ The installer:
    `python3.12` or `python312`). On SLES these come from SUSE's Python 3 Module, which is off by default: when none
    is there, the installer asks whether to switch it on (`SUSEConnect -p sle-module-python3/<version>/<arch>`, e.g.
    `sle-module-python3/15.6/x86_64`) and tries again; a system that is not registered stops with the registration
-   step (`sudo SUSEConnect -r <code>`),
+   step (`sudo SUSEConnect -r <code>`). Debian and Ubuntu ship `python3` without what a virtual environment needs:
+   if it is missing, the installer adds only the package `python3-venv`; offline it stops and names it,
 2. keeps a container engine that already answers (a Docker service, Docker Desktop or your own rootless Docker: nothing
    is installed beside it, and if your account is in the group `docker` the installer says what that means and changes
    nothing; `--engine=podman` or `--engine=docker` says you want another and turns this off), and sets one up only where
@@ -318,8 +319,9 @@ its data in `/var/lib/llmcf`, on Windows a service run by NSSM with its data in 
 be installed for all users (the installer installs it that way). It then asks once, as you, where the knowledge base
 and Ditto's archive are kept: Qdrant Edge (Enter, the default) or a Markdown vault you can read in Obsidian
 (`--knowledge-store=qdrant-edge|vault`, or `LCF_KNOWLEDGE_STORE`, for an unattended run; later
-`llm-cli knowledge storage choose`). A failure never stops the installation: the framework then works in your own
-account, as before, and `llmcf mojo` says which of the two is in use. The uninstaller always removes the service, and
+`llm-cli knowledge storage choose`). If an account named `llmcf` is already there that the installer did not create,
+it leaves that account and its group alone and uses the name `llmccf` for its own. A failure never stops the installation: the framework then works
+in your own account, as before, and `llmcf mojo` says which of the two is in use. The uninstaller always removes the service, and
 the account `llmcf` after a yes of its own; the data in `/var/lib/llmcf` or `%ProgramData%\llmcf` always stay
 ([decision](docs/DESIGN.md#decision-round-146)).
 

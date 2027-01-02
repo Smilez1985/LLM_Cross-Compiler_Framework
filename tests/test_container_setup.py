@@ -1021,7 +1021,10 @@ class TestInstallShFreshDependencies:
         out = run.stdout + run.stderr
         assert run.returncode != 0, out
         assert "AFTER setup_venv" not in run.stdout, "the installer went on as if the environment existed"
-        assert ".venv ließ sich nicht einrichten" in out
+        if failing == "venv":   # Python itself failed: no word of a proxy or a mirror, which have nothing to do with it
+            assert "konnte die virtuelle Umgebung" in out and "PIP_INDEX_URL" not in out
+        else:
+            assert ".venv ließ sich nicht einrichten" in out and "PIP_INDEX_URL" in out
         assert (install_dir / ".venv" / "bin" / "marker").read_text() == "the earlier environment"
         assert "Die bisherige Umgebung ist unverändert wieder da" in out
         assert not (install_dir / ".venv.previous").exists() and not (install_dir / ".deps-fresh").exists()

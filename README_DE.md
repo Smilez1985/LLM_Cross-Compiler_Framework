@@ -214,7 +214,8 @@ Der Installer:
    Module, das zunächst ausgeschaltet ist: Gibt es keins davon, fragt der Installer, ob er es einschaltet
    (`SUSEConnect -p sle-module-python3/<Version>/<Architektur>`, etwa `sle-module-python3/15.6/x86_64`), und
    versucht es noch einmal; ein nicht registriertes System hält mit dem Schritt der Registrierung an
-   (`sudo SUSEConnect -r <Code>`),
+   (`sudo SUSEConnect -r <Code>`). Debian und Ubuntu liefern `python3` ohne das, was eine virtuelle Umgebung braucht:
+   Fehlt es, installiert der Installer nur das Paket `python3-venv` nach; offline hält er an und nennt es,
 2. behält eine Container-Engine, die schon antwortet (ein Docker-Dienst, Docker Desktop oder dein eigenes rootless
    Docker: daneben wird nichts installiert, und ist dein Konto in der Gruppe `docker`, sagt der Installer, was das
    heißt, und ändert nichts; `--engine=podman` oder `--engine=docker` sagt, dass du eine andere willst, und schaltet das
@@ -336,7 +337,9 @@ Unter Linux ist es ein systemd-Dienst mit seinen Daten in `/var/lib/llmcf`, unte
 seinen Daten in `%ProgramData%\llmcf`; Python muss dann für alle Benutzer installiert sein (so installiert es der
 Installer). Danach fragt er einmal, als du, wo die Wissensbasis und Dittos Archiv liegen: Qdrant Edge (Enter, die
 Vorgabe) oder ein Markdown-Vault, das du in Obsidian lesen kannst (`--knowledge-store=qdrant-edge|vault` oder
-`LCF_KNOWLEDGE_STORE` für einen unbeaufsichtigten Lauf; später `llm-cli knowledge storage choose`). Ein Fehler lässt die
+`LCF_KNOWLEDGE_STORE` für einen unbeaufsichtigten Lauf; später `llm-cli knowledge storage choose`). Gibt es schon ein
+Konto `llmcf`, das nicht der Installer angelegt hat, lässt er es und seine Gruppe in Ruhe und nennt sein eigenes
+`llmccf`. Ein Fehler lässt die
 Installation nie scheitern: Das Framework arbeitet dann wie bisher in deinem eigenen Konto, und `llmcf mojo` sagt,
 welches von beidem gilt. Der Uninstaller entfernt den Dienst immer mit der Installation und das Konto `llmcf` nach einem
 eigenen Ja; die Daten in `/var/lib/llmcf` bzw. `%ProgramData%\llmcf` bleiben immer

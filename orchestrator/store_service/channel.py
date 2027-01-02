@@ -261,6 +261,15 @@ class _UnixServer:
             pass
 
 
+def _group_of(address: str) -> str:
+    """The group that may reach the socket, read from its folder: llmcf, or the installer's other name."""
+    try:
+        import grp
+        return grp.getgrgid(os.stat(os.path.dirname(address)).st_gid).gr_name
+    except (ImportError, KeyError, OSError):
+        return protocol.ACCOUNT
+
+
 def _unix_call(address: str, message: Dict[str, Any], timeout: float,
                on_progress: Optional[Callable[[Dict[str, Any]], None]] = None) -> Dict[str, Any]:
     conn = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
@@ -273,7 +282,7 @@ def _unix_call(address: str, message: Dict[str, Any], timeout: float,
                                        error=type(e).__name__)) from None
         except PermissionError:
             raise StoreUnavailable(say("storesvc.not_in_group", service=protocol.SERVICE_NAME,
-                                       group=protocol.ACCOUNT)) from None
+                                       group=_group_of(address))) from None
         for frame in protocol.encode_frames(message):
             conn.sendall(frame)
         conn.settimeout(timeout)   # for each read: progress frames keep a long call alive

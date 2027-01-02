@@ -642,6 +642,8 @@ Set-Location $InstallDir
 # installation: the framework then works in each person's own account, as before.
 # STORE-BEGIN
 $StoreAccount = "llmcf"
+# The other name when an account llmcf is there that this installer did not make (Select-StoreAccount).
+$StoreAccountElse = "llmccf"
 $StoreService = "llmcf-store"
 # A local account's description holds at most 48 characters; it marks the account as this installer's own (the
 # uninstaller removes only an account llmcf with it: ACCOUNT_DESCRIPTION in orchestrator\Core\uninstall_components.py).
@@ -749,6 +751,20 @@ public static class LcfLsaRights {
     return [LcfLsaRights]::Add($Sid, $Right)
 }
 
+# The service's account: this installer's own one of an earlier run, else llmcf, and $StoreAccountElse when llmcf is
+# somebody else's. Both somebody else's: llmcf, which Get-StoreAccountPassword then refuses.
+function Select-StoreAccount {
+    $First = Get-LocalUser -Name $StoreAccount -ErrorAction SilentlyContinue
+    if ($First -and ($First.Description -eq $StoreDescription)) { return $StoreAccount }
+    $Second = Get-LocalUser -Name $StoreAccountElse -ErrorAction SilentlyContinue
+    if ($Second -and ($Second.Description -eq $StoreDescription)) { return $StoreAccountElse }
+    if ($First -and -not $Second) {
+        Write-Host "Das Konto $StoreAccount hat nicht dieser Installer angelegt; es bleibt unberuehrt, und der Dienst $StoreService bekommt das Konto $StoreAccountElse."
+        return $StoreAccountElse
+    }
+    return $StoreAccount
+}
+
 # The account's password: the kept one, or a new one for a new account. $null when the account cannot be used (an account
 # llmcf this installer did not make is never changed).
 function Get-StoreAccountPassword {
@@ -757,11 +773,11 @@ function Get-StoreAccountPassword {
     if (Test-Path -LiteralPath $StoreSecretFile) {
         try { $Known = Unprotect-StoreSecret (Get-Content -LiteralPath $StoreSecretFile -Raw) } catch { $Known = $null }
     }
-    if ($User -and $Known) { return $Known }
     if ($User -and ($User.Description -ne $StoreDescription)) {
-        Write-Warning "Es gibt schon ein Konto $StoreAccount, das nicht dieser Installer angelegt hat; er aendert es nicht, und der Dienst $StoreService wird nicht eingerichtet. Das Framework arbeitet wie bisher in deinem eigenen Konto."
+        Write-Warning "Es gibt schon die Konten $StoreAccount und $StoreAccountElse, die nicht dieser Installer angelegt hat; er aendert sie nicht, und der Dienst $StoreService wird nicht eingerichtet. Das Framework arbeitet wie bisher in deinem eigenen Konto."
         return $null
     }
+    if ($User -and $Known) { return $Known }
     $Password = New-StorePassword
     # Built from its characters: ConvertTo-SecureString -AsPlainText is refused by PSScriptAnalyzer.
     $Secure = New-Object System.Security.SecureString
@@ -860,6 +876,7 @@ function Test-StorePipe {
 }
 
 function Install-StoreService {
+    $StoreAccount = Select-StoreAccount   # seen by every function called from here
     Write-Host "[Konto] Das Konto $StoreAccount und der Dienst $StoreService..." -ForegroundColor Yellow
     $Base = Get-VenvBase
     $UsersRoot = Split-Path -Parent $env:PUBLIC
@@ -871,13 +888,15 @@ function Install-StoreService {
         Write-Warning "Die Python-Umgebung beruht auf einem Python nur fuer eine Person ($Base). Der Dienst $StoreService laeuft als eigenes Konto und kann es nicht benutzen. Installiere Python fuer alle Benutzer (winget install -e --id Python.Python.3.13 --scope machine) und starte install.bat erneut; bis dahin arbeitet das Framework wie bisher in deinem eigenen Konto."
         return
     }
-    foreach ($Dir in @($StoreServiceDir, $StoreLogDir, $StoreData)) { New-Item -ItemType Directory -Force -Path $Dir | Out-Null }
+    foreach ($Dir in @($StoreServiceDir, $StoreLogDir)) { New-Item -ItemType Directory -Force -Path $Dir | Out-Null }
     if (-not (Set-StoreFolderRights $StoreServiceDir @())) {
         Write-Warning "Die Rechte von $StoreServiceDir liessen sich nicht setzen; das Passwort des Kontos wird dort nicht abgelegt, der Dienst nicht eingerichtet."
         return
     }
     $Password = Get-StoreAccountPassword
     if (-not $Password) { return }
+    # Only now: this folder says to the framework that the account is set up (store_service/client.py, account_present).
+    New-Item -ItemType Directory -Force -Path $StoreData | Out-Null
     $Account = Get-LocalUser -Name $StoreAccount
     $Sid = $Account.SID.Value
     # Written down in the installation's manifest when it is this installer's own: the uninstaller asks for it on its own.

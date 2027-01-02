@@ -38,3 +38,13 @@ def link_tools(folder: Path, names: Iterable[str]) -> str:
                 path[-1].mkdir(exist_ok=True)
             (path[number] / name).symlink_to(program)
     return os.pathsep.join(map(str, path))
+
+
+def write_program(path: Path, text: str) -> None:
+    """Writes the fake program `path`. A link of `link_tools` in its place goes first: writing through it would replace
+    the computer's own program."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_symlink():
+        path.unlink()
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)

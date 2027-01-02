@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from system_tools import link_tools, programs
+from system_tools import link_tools, programs, write_program
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="the shell scripts run on Linux and macOS")
 
@@ -48,3 +48,11 @@ def test_every_program_comes_once_and_a_fake_stays(wrapped):
     fake.parent.mkdir()
     fake.write_text("a fake")
     assert link_tools(fake.parent, ("tool",)) == str(fake.parent) and fake.read_text() == "a fake"
+
+
+def test_a_fake_written_in_place_of_a_link_leaves_the_program_alone(wrapped):
+    link_tools(wrapped / "bin", ("tool",))
+    write_program(wrapped / "bin" / "tool", "#!/bin/sh\necho fake\n")
+    assert (wrapped / "first" / "tool").read_text() == WRAPPER
+    run = subprocess.run([str(wrapped / "bin" / "tool")], capture_output=True, text=True, timeout=30)
+    assert run.stdout == "fake\n"
